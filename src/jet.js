@@ -12,7 +12,7 @@ export const EYE = new THREE.Vector3(0, 0.95, -3.4);
 
 // Surface grain and finish stay fixed to the airframe.
 function camoPaint() {
-  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 0.25, roughness: 0.39, envMapIntensity: 0.85 });
+  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 0.34, roughness: 0.32, envMapIntensity: 0.85 });
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nvarying vec3 vObjN; varying vec2 vPanel;')
@@ -60,7 +60,7 @@ float camoNoise(vec2 p) {
 
 const PAINT = camoPaint();
 const DARK = new THREE.MeshStandardMaterial({ color: '#2f3439', metalness: 0.5, roughness: 0.5 });
-const METAL = new THREE.MeshStandardMaterial({ color: '#6c6660', metalness: 0.85, roughness: 0.35, side: THREE.DoubleSide });
+const METAL = new THREE.MeshStandardMaterial({ color: '#a8a6a1', metalness: 0.71, roughness: 0.35, side: THREE.DoubleSide });
 const GLASS = new THREE.MeshPhysicalMaterial({
   color: '#3a5159', metalness: 0.48, roughness: 0.12, clearcoat: 1, transparent: true, opacity: 0.64, envMapIntensity: 1.5,
 });
@@ -239,7 +239,8 @@ function buildSide(g, attack, paint, wingPaint, finPaint) {
     part(g, pivot, paint, 1.16, 0.45, 0);
     const rail = loft([[-1.55, 0.04, 0.035, 0.035, 3], [-1.4, 0.095, 0.1, 0.1, 4],
       [1.31, 0.095, 0.1, 0.1, 4], [1.48, 0.07, 0.055, 0.055, 3]], 12, true);
-    part(g, rail, STORE, 6.8, -0.18, 4.72).scale.z = 1.36;
+    const tipRail = part(g, rail, paint, 6.8, -0.18, 4.72);
+    tipRail.scale.set(1.26, 1.24, 1.36);
     // Raised ridges run aft from the wing roots, one on either side of the fin.
     const ridge = loft([[3.72, 0.05, 0.06, 0.06, 2], [4.9, 0.26, 0.21, 0.22, 2],
       [6.9, 0.21, 0.16, 0.16, 2], [8.03, 0.035, 0.035, 0.035, 2]], 20, true);
@@ -264,6 +265,67 @@ function flameMat(color, opacity, boost = 2) {
   return new THREE.MeshBasicMaterial({
     color: new THREE.Color(color).multiplyScalar(boost), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
   });
+}
+
+// Curved sheets follow the swept leading edges. Noise moves aft through
+// the density envelope while load factor controls how much mist forms.
+function wingMist(attack) {
+  const geo = new THREE.PlaneGeometry(1, 1, 20, 16);
+  const { position, uv } = geo.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const u = uv.getX(i), v = uv.getY(i);
+    const x = 1.05 + u * 5.3;
+    const front = attack ? -3.1 + u * 6.5 : -3.8 + u * 4.2;
+    const length = (attack ? 8.9 : 8.5) - u * 5.6;
+    const y = 0.22 + (1 - u) * (0.64 + 0.57 * Math.sin(v * Math.PI)) + 0.13 * v;
+    position.setXYZ(i, x, y, front + length * v);
+  }
+  const material = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { strength: { value: 0 }, time: { value: 0 } },
+    vertexShader: `
+      varying vec2 vUv;
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: `
+      uniform float strength, time;
+      varying vec2 vUv;
+      #include <logdepthbuf_pars_fragment>
+      float hash(vec2 p) {
+        vec3 q = fract(p.xyx * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+      }
+      float mist(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f*f*(3.0-2.0*f);
+        return mix(mix(hash(i), hash(i+vec2(1,0)), f.x),
+                   mix(hash(i+vec2(0,1)), hash(i+vec2(1)), f.x), f.y);
+      }
+      void main() {
+        #include <logdepthbuf_fragment>
+        vec2 p = vec2(vUv.x * 8.0, vUv.y * 5.0 - time * 4.5);
+        float n = mist(p) * 0.58 + mist(p*2.4) * 0.28 + mist(p*5.3) * 0.14;
+        vec2 edge = smoothstep(vec2(0), vec2(0.27,0.19), vUv)
+                  * (1.0 - smoothstep(vec2(0.43,0.28),vec2(1),vUv));
+        gl_FragColor = vec4(0.69,0.82,0.94, strength * edge.x * edge.y * smoothstep(0.14,0.84,n));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  material.forceSinglePass = true;
+  const group = new THREE.Group();
+  for (const side of [-1, 1]) {
+    const sheet = part(group, geo, material, 0, 0, 0);
+    sheet.scale.x = side;
+    sheet.layers.set(COCKPIT_LAYER);
+  }
+  return { group, uniforms: material.uniforms };
 }
 
 function buildModel(attack) {
@@ -366,14 +428,16 @@ function buildModel(attack) {
   const glowGeo = new THREE.CircleGeometry(0.46, 20);
   const flames = [];
   const glows = [];
+  const liner = new THREE.MeshStandardMaterial({ color: '#151519', side: THREE.DoubleSide });
   const radius = attack ? 0.82 : 0.76;
+  const lip = attack ? 0.76 : 0.83;
   for (const x of attack ? [0] : [-0.845, 0.845]) {
     const engine = new THREE.Group();
     engine.position.set(x, -0.02, 8.4);
     engine.scale.set(radius, radius, 1);
     g.add(engine);
     part(engine, new THREE.CylinderGeometry(0.96, 1, 0.44, 32, 1, true).rotateX(Math.PI / 2), DARK, 0, 0, 0.22);
-    const petals = new THREE.CylinderGeometry(0.83, 1, 0.84, 20, 1, true).rotateX(Math.PI / 2).toNonIndexed();
+    const petals = new THREE.CylinderGeometry(lip, 1, 0.84, 20, 1, true).rotateX(Math.PI / 2).toNonIndexed();
     petals.computeVertexNormals();
     // Narrow dark gaps and a bright lip break up the exhaust silhouette.
     const vertices = petals.attributes.position;
@@ -389,11 +453,11 @@ function buildModel(attack) {
       }
     }
     part(engine, petals, METAL, 0, 0, 0.85);
-    part(engine, new THREE.CylinderGeometry(0.80, 0.97, 0.83, 40, 1, true).rotateX(Math.PI / 2), DARK, 0, 0, 0.85);
+    part(engine, new THREE.CylinderGeometry(lip - 0.03, 0.97, 0.83, 40, 1, true).rotateX(Math.PI / 2), liner, 0, 0, 0.85);
     for (const z of [0.08, 0.35, 1.26]) {
-      part(engine, new THREE.TorusGeometry(z > 1 ? 0.82 : 0.99, 0.024, 6, 40), METAL, 0, 0, z);
+      part(engine, new THREE.TorusGeometry(z > 1 ? lip - 0.01 : 0.99, 0.024, 6, 40), METAL, 0, 0, z);
     }
-    part(engine, new THREE.CircleGeometry(0.98, 32), DARK, 0, 0, 0.41);
+    part(engine, new THREE.CircleGeometry(0.98, 32), liner, 0, 0, 0.41);
     const glow = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({ color: '#ff7a2e', transparent: true, fog: false }));
     glow.position.z = 0.48;
     glow.scale.setScalar(1.76);
@@ -430,7 +494,9 @@ function buildModel(attack) {
     }
   });
 
-  return { group: g, stabs, flames, glows, strobe };
+  const mist = wingMist(attack);
+  g.add(mist.group);
+  return { group: g, stabs, flames, glows, strobe, mist };
 }
 
 // Cockpit seen from the pilot's seat: a dark panel under the HUD with a button block and a
@@ -647,11 +713,19 @@ export class Jet {
     this.flame += (target - this.flame) * 0.12;
     for (const f of this.model.flames) {
       f.scale.set(1.68, 1.68, 0.72 * this.flame ** 1.6 * (0.92 + Math.random() * 0.08));
-      f.visible = this.flame > 0.05;
+      const intensity = THREE.MathUtils.smoothstep(this.flame, 0.62, 0.94);
+      f.visible = intensity > 0;
+      f.children[0].material.opacity = 0.23 * intensity;
+      f.children[1].material.opacity = 0.32 * intensity;
     }
-    for (const glow of this.model.glows) glow.material.opacity = 0.35 + 0.65 * this.flame;
+    for (const glow of this.model.glows) glow.material.opacity = 0.985 * THREE.MathUtils.smoothstep(this.flame, 0.52, 1);
     this.model.strobe.visible = performance.now() % 1400 < 90;
 
+    const mist = this.model.mist;
+    const load = THREE.MathUtils.smoothstep(fm.g, 1.85, 5.2);
+    mist.group.visible = load > 0.01;
+    mist.uniforms.strength.value = load * 0.96;
+    mist.uniforms.time.value = performance.now() * 0.001;
     const vapor = THREE.MathUtils.smoothstep(fm.g, 4.5, 8);
     this.trails.forEach((t, i) => t.push(_p.copy(this.model.tips[i]).applyMatrix4(g.matrixWorld), vapor * 0.8));
   }

@@ -195,12 +195,24 @@ varying vec3 vWPos;
 varying vec3 vWNormal;
 varying vec2 vNoise;
 ${GLSL_NOISE}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  // Perturb the lit surface along the small rock ledges, fading at distance.
+  vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
+  vec3 rx = cross(dy, normal), ry = cross(normal, dx);
+  float det = dot(dx, rx);
+  float bump = (ledge * 1.45 + fissures) * rockMask * (1.0 - 0.72 * snowMask)
+             * (1.0 - smoothstep(600.0, 2100.0, length(vViewPosition)));
+  vec3 grad = dFdx(bump) * rx + dFdy(bump) * ry;
+  normal = normalize(normal - grad * sign(det) / max(abs(det), 0.0001));
+}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 // Baked at load: x is how much sun reaches here (mountain shadows), y is open sky (valleys darker).
 reflectedLight.directDiffuse *= vBake.x;
 reflectedLight.directSpecular *= vBake.x;
 reflectedLight.indirectDiffuse *= vBake.y;`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+float ledge, rockMask, snowMask, fissures;
 {
   float h = vWPos.y;
   vec2 p = vWPos.xz;
@@ -208,9 +220,13 @@ reflectedLight.indirectDiffuse *= vBake.y;`)
   float macro = vNoise.x;
   float mid = vNoise.y;
   vec2 strata = p + vec2(0.65, -0.35) * h;
-  float fissures = wNoise(strata * 0.052) * 0.65 + wNoise(strata * 0.17) * 0.35;
+  fissures = wNoise(strata * 0.052) * 0.65 + wNoise(strata * 0.17) * 0.35;
   float fine = mix(wNoise(p * 0.45), fissures, smoothstep(80.0, 540.0, length(vWPos - cameraPosition)));
-  float relief = (mid - 0.5) * 105.0 + (fissures - 0.5) * 94.0;
+  // Broken, wind-scoured snow lines follow the ridge rather than a horizontal band.
+  vec2 grain = vec2(p.x + p.y * 0.54, h * 1.5 + p.y * 0.32 + mid * 31.0);
+  ledge = wNoise(grain * vec2(0.065, 0.21)) * 0.63
+              + wNoise(grain * vec2(0.18, 0.48)) * 0.37;
+  float relief = (mid - 0.5) * 93.0 + (fissures - 0.5) * 88.0 + (ledge - 0.5) * 97.0;
 
   vec3 grassA = vec3(0.063, 0.105, 0.062);
   vec3 grassB = vec3(0.19, 0.205, 0.095);
@@ -218,9 +234,9 @@ reflectedLight.indirectDiffuse *= vBake.y;`)
   vec3 forest = vec3(0.023, 0.053, 0.039);
   vec3 sand = vec3(0.52, 0.45, 0.30);
   vec3 seabed = vec3(0.22, 0.27, 0.22);
-  vec3 rockA = vec3(0.063, 0.071, 0.078);
-  vec3 rockB = vec3(0.28, 0.265, 0.235);
-  vec3 snow = vec3(0.86, 0.89, 0.93);
+  vec3 rockA = vec3(0.037, 0.057, 0.083);
+  vec3 rockB = vec3(0.21, 0.235, 0.26);
+  vec3 snow = vec3(0.74, 0.835, 0.94);
 
   vec3 col = mix(grassA, grassB, smoothstep(0.3, 0.7, mid));
   col = mix(col, dry, smoothstep(0.55, 0.78, macro) * 0.75);
@@ -242,12 +258,15 @@ reflectedLight.indirectDiffuse *= vBake.y;`)
   col = mix(col, forest, smoothstep(0.45, 0.56, vForest + (mid - 0.5) * 0.08) * (1.0 - farm));
 
   float cliff = smoothstep(0.12, 0.34, slope + (fissures - 0.5) * 0.23);
-  float rockMask = max(cliff, smoothstep(245.0, 365.0, h + relief));
+  rockMask = max(cliff, smoothstep(245.0, 365.0, h + relief));
   vec3 rock = mix(rockA, rockB, smoothstep(0.23, 0.78, fissures + (mid - 0.5) * 0.6));
-  col = mix(col, rock, rockMask);
+  col = mix(col, rock * (0.56 + ledge * 0.89), rockMask);
 
-  float snowMask = smoothstep(445.0, 514.0, h + relief - slope * 155.0);
-  col = mix(col, snow, snowMask);
+  snowMask = smoothstep(338.0, 396.0, h + relief - slope * 223.0);
+  // Exposed outcrops continue above the snow line on steep, windward faces.
+  float outcrop = smoothstep(0.48, 0.7, 0.55 * fissures + 0.45 * ledge + slope * 0.64 - mid * 0.12);
+  snowMask *= 1.0 - outcrop;
+  col = mix(col, snow * (0.85 + 0.27 * ledge), snowMask);
 
   float beach = 1.0 - smoothstep(2.5, 7.0, h + (fine - 0.5) * 3.0 + (mid - 0.5) * 4.0);
   col = mix(col, sand, beach);
@@ -399,7 +418,7 @@ function cloudTexture(rand) {
   return tex;
 }
 
-function cloudLayer(scene, rand, look, haze) {
+function cloudLayer(scene, rand, look, haze, groundHeight) {
   if (typeof document === 'undefined') return null; // headless tests
   const max = 1200;
   const material = new THREE.ShaderMaterial({
@@ -456,6 +475,7 @@ function cloudLayer(scene, rand, look, haze) {
       void main() {
         #include <logdepthbuf_fragment>
         float a = texture2D(map, vUv).a * opacity * vFade;
+        if (vWorld.y < 800.0) a *= 0.48;
         if (a < 0.004) discard;
         float t = clamp(vY + 0.5, 0.0, 1.0);
         vec3 col = mix(shade, lit, smoothstep(0.05, 0.85, t) * 0.75 + vShade * 0.25);
@@ -476,6 +496,22 @@ function cloudLayer(scene, rand, look, haze) {
   const p = new THREE.Vector3();
   const sc = new THREE.Vector3();
   let k = 0;
+  // Wisps in the passes, drawn first to retain some low cloud on Performance.
+  const fogRand = mulberry32(423);
+  for (let i = 0; i < 480 && k < 180; i++) {
+    const x = (fogRand() - 0.5) * 7800;
+    const z = (fogRand() - 0.5) * 7800;
+    const h = groundHeight(x, z);
+    if (h < 235 || h > 470) continue;
+    const y = h + 55 + fogRand() * 90;
+    for (let j = 0; j < 3; j++) {
+      sc.set(350 + fogRand() * 440, 130 + fogRand() * 180, 1);
+      m.compose(p.set(x + j * 102, y + fogRand() * 35, z + j * 44), q, sc);
+      mesh.setMatrixAt(k, m);
+      rot[k] = (fogRand() - 0.5) * 0.52;
+      shadeA[k++] = fogRand() * 0.5;
+    }
+  }
   for (let cl = 0; cl < 95 && k < max; cl++) {
     const cx = (rand() * 2 - 1) * 8000;
     const cz = (rand() * 2 - 1) * 8000;
@@ -717,7 +753,7 @@ export function createWorld(scene, renderer) {
   const town = townSite ? new THREE.Vector2(townSite.x, townSite.z) : null;
 
   // Clouds: soft billboards, lit from above and hazed like everything else.
-  const clouds = cloudLayer(scene, rand, look, haze);
+  const clouds = cloudLayer(scene, rand, look, haze, groundHeight);
   const fullCounts = { pines: pines.count, leafy: leafy.count, clouds: clouds ? clouds.count : 0 };
 
   const TONE = {

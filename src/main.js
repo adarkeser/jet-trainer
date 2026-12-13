@@ -94,9 +94,10 @@ const lookEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 const camQuat = new THREE.Quaternion();
 const targetQuat = new THREE.Quaternion();
-const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.07);
+const tilt = new THREE.Quaternion();
+const pitchAxis = new THREE.Vector3(1, 0, 0);
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
-const CHASE_OFFSET = new THREE.Vector3(0, 4.2, 19);
+const CHASE_OFFSET = new THREE.Vector3(0, 9.2, 22.5);
 const COCKPIT_OFFSET = EYE;
 const _v = new THREE.Vector3();
 
@@ -274,17 +275,21 @@ function placeCamera(dt) {
     camera.position.copy(COCKPIT_OFFSET).applyQuaternion(fm.quaternion).add(fm.position);
     camera.quaternion.copy(camQuat).multiply(lookQuat);
   } else {
-    camQuat.slerp(targetQuat, 1 - Math.exp(-dt * 5.5));
+    camQuat.slerp(targetQuat, 1 - Math.exp(-dt * 10.5));
     camera.quaternion.copy(camQuat).multiply(lookQuat);
     camera.position.copy(CHASE_OFFSET).applyQuaternion(camera.quaternion).add(fm.position);
-    camera.quaternion.multiply(tilt);
   }
 
   camera.near = state.cameraMode === 'cockpit' ? 0.25 : 1.5;
-  const base = state.cameraMode === 'cockpit' ? 78 : 70;
+  const base = state.cameraMode === 'cockpit' ? 78 : 55;
   let fov = base + clamp((fm.kmh - TUNING.cruiseKmh) / 330, -0.5, 1) * 7;
   if (look.zoom) fov /= 1.8;
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * (look.zoom ? 12 : 4)));
+  if (state.cameraMode === 'chase') {
+    // Ease the sightline back toward the horizon during zoom and cockpit transitions.
+    const pitch = Math.min(0.293, THREE.MathUtils.degToRad(camera.fov) * 0.31);
+    camera.quaternion.multiply(tilt.setFromAxisAngle(pitchAxis, -pitch));
+  }
   camera.updateProjectionMatrix();
 }
 
