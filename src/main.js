@@ -96,10 +96,10 @@ const camQuat = new THREE.Quaternion();
 const targetQuat = new THREE.Quaternion();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const CHASE_HEIGHT = 6.1;
-const chaseForward = new THREE.Vector3();
-const targetForward = new THREE.Vector3();
-const swing = new THREE.Quaternion();
-const identity = new THREE.Quaternion();
+let chaseYaw = 0;
+let chasePitch = 0;
+const pitchLimit = Math.PI / 2 - 0.001;
+const inverseView = new THREE.Quaternion();
 const localUp = new THREE.Vector3();
 const chaseShift = new THREE.Vector2();
 const CHASE_DISTANCE = 23.5;
@@ -130,6 +130,8 @@ function respawn() {
   look.yaw = look.pitch = 0;
   syncAimToJet();
   chaseShift.set(0, 0);
+  chaseYaw = aim.yaw;
+  chasePitch = aim.pitch;
   camQuat.copy(fm.quaternion);
   placeCamera(1);
 }
@@ -285,40 +287,44 @@ function placeCamera(dt) {
 
   if (cockpit) {
     chaseShift.set(0, 0);
+    chaseYaw = aimMode ? aim.yaw : Math.atan2(-fm.fwd.x, -fm.fwd.z);
+    chasePitch = aimMode ? aim.pitch : Math.asin(clamp(fm.fwd.y, -1, 1));
     camQuat.slerp(targetQuat, aimMode ? 1 - Math.exp(-dt * 12) : 1);
     camera.position.copy(COCKPIT_OFFSET).applyQuaternion(fm.quaternion).add(fm.position);
     camera.quaternion.copy(camQuat).multiply(lookQuat);
   } else {
-    // Follow the nose quickly, but let the wings bank ahead of the horizon.
-    // A shortest-arc correction avoids Euler flips in loops and inverted flight.
-    const rollRate = 2.8;
-    const followRate = aimMode ? 10.5 : 13;
-    camQuat.slerp(targetQuat, 1 - Math.exp(-rollRate * dt));
-    chaseForward.set(0, 0, -1).applyQuaternion(camQuat);
-    targetForward.set(0, 0, -1).applyQuaternion(targetQuat);
-    swing.setFromUnitVectors(chaseForward, targetForward);
-    swing.slerp(identity, Math.exp(-(followRate - rollRate) * dt));
-    camQuat.premultiply(swing).normalize();
+    // Only heading and elevation drive the chase horizon. Near vertical the
+    // nose has no reliable heading, so hold it and ease across the loop apex.
+    const horizontal = Math.hypot(fm.fwd.x, fm.fwd.z);
+    const yaw = aimMode ? aim.yaw : Math.atan2(-fm.fwd.x, -fm.fwd.z);
+    const pitch = aimMode ? aim.pitch : Math.atan2(fm.fwd.y, horizontal);
+    const follow = 1 - Math.exp(-dt * (aimMode ? 10.5 : 13));
+    const delta = yaw - chaseYaw;
+    const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
+    const weight = aimMode ? 1 : THREE.MathUtils.smoothstep(horizontal, 0.015, 0.12);
+    chaseYaw += clamp(turn * follow, -10 * dt, 10 * dt) * weight;
+    chasePitch += (pitch - chasePitch) * follow;
+    camQuat.setFromEuler(euler.set(chasePitch, chaseYaw, 0));
 
     // Translate the boom independently of its orientation. The bank visible
     // from the camera moves the aircraft across frame and lifts it in a roll.
-    swing.copy(camQuat).invert();
-    localUp.copy(fm.up).applyQuaternion(swing);
+    localUp.copy(fm.up).applyQuaternion(inverseView.copy(camQuat).invert());
     const bank = localUp.x;
     const side = clamp(8.8 * bank + 5 * fm.angVel.y, -7, 7);
-    const lift = clamp(4.5 * bank * bank + 3 * (1 - localUp.y) + 3.2 * fm.angVel.x, 0, 10);
+    const lift = clamp(3 * bank * bank + 4.7 * (1 - localUp.y) + 3.2 * fm.angVel.x, 0, 10);
     const response = 1 - Math.exp(-dt * 8);
     chaseShift.x += (side - chaseShift.x) * response;
     chaseShift.y += (lift - chaseShift.y) * response;
 
-    camera.quaternion.copy(camQuat).multiply(lookQuat);
+    const elevation = clamp(chasePitch + look.pitch, -pitchLimit, pitchLimit);
+    camera.quaternion.setFromEuler(euler.set(elevation, chaseYaw + look.yaw, 0));
     const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const distance = Math.max(CHASE_DISTANCE, 10 + CHASE_HEIGHT / (0.73 * halfHeight));
     const travel = Math.min(1, halfHeight / 0.58);
     camera.position.set(chaseShift.x * travel, CHASE_HEIGHT - chaseShift.y * travel, distance)
       .applyQuaternion(camera.quaternion).add(fm.position);
     // Converge the elevated view on the forward centerline in the middle distance.
-    camera.rotateX(-Math.atan2(CHASE_HEIGHT, 520 + distance));
+    camera.rotateX(Math.max(-pitchLimit - elevation, -Math.atan2(CHASE_HEIGHT, 520 + distance)));
   }
   camera.updateProjectionMatrix();
 }
