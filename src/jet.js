@@ -10,15 +10,15 @@ export const EYE = new THREE.Vector3(0, 0.95, -3.4);
 
 // Two-tone grey camo and panel lines, computed from object-space position so no UVs are needed.
 function camoPaint() {
-  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 0.25, roughness: 0.52, envMapIntensity: 0.7 });
+  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 0.25, roughness: 0.39, envMapIntensity: 0.85 });
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nvarying vec3 vObjN;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvObjN = normal;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nvarying vec3 vObjN; varying vec2 vPanel;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvObjN = normal; vPanel = uv;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
 varying vec3 vObj;
-varying vec3 vObjN;
+varying vec3 vObjN; varying vec2 vPanel;
 float camoHash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
@@ -35,12 +35,19 @@ float camoNoise(vec2 p) {
 {
   vec2 cp = vObj.xz * vec2(0.42, 0.26);
   float cn = camoNoise(cp) * 0.65 + camoNoise(cp * 2.3 + 7.1) * 0.35;
-  vec3 camo = cn < 0.43 ? vec3(0.25, 0.28, 0.31) : (cn < 0.6 ? vec3(0.38, 0.42, 0.46) : vec3(0.54, 0.58, 0.61));
-  float under = smoothstep(0.15, -0.45, vObjN.y);
-  camo = mix(camo, vec3(0.6, 0.63, 0.66), under);
-  float lz = abs(fract(vObj.z * 0.42 + 0.25) - 0.5);
-  float lx = abs(fract(vObj.x * 0.55 + 0.1) - 0.5);
-  float panel = mix(0.86, 1.0, smoothstep(0.004, 0.012, min(lz, lx)));
+  vec3 camo = mix(vec3(0.19, 0.215, 0.245), vec3(0.36, 0.385, 0.40), smoothstep(0.32, 0.67, cn));
+  camo *= 0.95 + 0.10 * camoNoise(cp * 24.0);
+  camo = mix(camo, vec3(0.46, 0.49, 0.51), 1.0 - smoothstep(-0.7, 0.1, vObjN.y));
+  float seam = abs(fract(vObj.z * 0.45) - 0.5);
+  if (vPanel.y > 0.5) {
+    // Chord fraction keeps the hinge and edge tape parallel to the swept edges.
+    float edge = min(vPanel.x, 1.0 - vPanel.x) * vPanel.y;
+    camo = mix(vec3(0.50, 0.52, 0.53), camo, smoothstep(0.09, 0.12, edge));
+    seam = min(abs(vPanel.x - 0.78) * vPanel.y, abs(edge - 0.13));
+    seam = min(seam, abs(fract(vObj.x * 0.62) - 0.5));
+    camo *= mix(1.0, 0.81, smoothstep(0.77, 0.79, vPanel.x));
+  }
+  float panel = mix(0.57, 1.0, smoothstep(0.0, 0.009 + fwidth(seam) * 0.35, seam));
   diffuseColor.rgb *= camo * panel;
 }`);
   };
@@ -51,7 +58,7 @@ const PAINT = camoPaint();
 const DARK = new THREE.MeshStandardMaterial({ color: '#2f3439', metalness: 0.5, roughness: 0.5 });
 const METAL = new THREE.MeshStandardMaterial({ color: '#6c6660', metalness: 0.85, roughness: 0.35, side: THREE.DoubleSide });
 const GLASS = new THREE.MeshPhysicalMaterial({
-  color: '#d4b067', metalness: 0.9, roughness: 0.04, transparent: true, opacity: 0.6, envMapIntensity: 2.2,
+  color: '#233747', metalness: 0.68, roughness: 0.12, clearcoat: 1, transparent: true, opacity: 0.86, envMapIntensity: 1.5,
 });
 const STORE = new THREE.MeshStandardMaterial({ color: '#d9dcdc', metalness: 0.2, roughness: 0.45 });
 const PILOT = new THREE.MeshStandardMaterial({ color: '#2a2e2a', roughness: 0.7 });
@@ -118,18 +125,33 @@ function wing({ rootChord, tipChord, span, rootLE, tipLE, thick = 0.05, tipThick
   for (let i = 0; i < ring; i++) idx.push(center, ring + i, ring + ((i + 1) % ring));
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const uv = [];
+  for (const section of sections) {
+    for (let i = 0; i < ring; i++) uv.push(us[Math.min(i, ring - i)], section.c);
+  }
+  uv.push(0.4, tip.c);
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
   return geo;
 }
 
-const FUSELAGE = loft([
+const NOSE = [
   [-9.6, 0.02, 0.02, 0.02, 2, -0.12],
   [-9.1, 0.2, 0.15, 0.12, 1.6, -0.1],
   [-8.1, 0.42, 0.3, 0.22, 1.6, -0.06],
   [-6.6, 0.66, 0.47, 0.34, 1.7, -0.02],
   [-5.0, 0.84, 0.6, 0.42, 1.8, 0],
   [-3.5, 1.05, 0.64, 0.48, 1.9, 0],
+];
+const SLENDER = loft([...NOSE,
+  [-2, 1.07, 0.75, 0.7, 2.3],
+  [0, 1.12, 0.81, 0.78, 2.4],
+  [3, 1.04, 0.88, 0.8, 2.2],
+  [6, 0.91, 0.83, 0.79, 2],
+  [8.45, 0.74, 0.73, 0.73, 2],
+], 48, true);
+const FUSELAGE = loft([...NOSE,
   [-2.0, 1.55, 0.6, 0.54, 2.3, 0],
   [0.0, 1.85, 0.57, 0.58, 2.7, 0],
   [2.5, 1.9, 0.55, 0.57, 2.8, 0],
@@ -153,81 +175,52 @@ const INTAKE = loft([
   [1.6, 0.28, 0.28, 0.3, 4, -0.12],
 ], 24);
 
-const WING = wing({ rootChord: 8.0, tipChord: 1.5, span: 5.9, rootLE: -2.4, tipLE: 3.2, thick: 0.045, tipThick: 0.035, rise: -0.1 });
-const LERX = wing({ rootChord: 4.6, tipChord: 1.0, span: 1.25, rootLE: -6.0, tipLE: -2.6, thick: 0.03 });
-const STAB = wing({ rootChord: 2.8, tipChord: 1.0, span: 2.7, rootLE: -1.3, tipLE: 0.4, thick: 0.04 });
-const FIN = wing({ rootChord: 3.4, tipChord: 1.2, span: 3.0, rootLE: 4.4, tipLE: 6.7, thick: 0.045 });
+const WING = wing({ rootChord: 8.3, tipChord: 1.45, span: 5.9, rootLE: -3.1, tipLE: 1.7, rise: -0.1 });
+const DELTA = wing({ rootChord: 8.9, tipChord: 1.35, span: 5.9, rootLE: -3.1, tipLE: 4.35, rise: -0.1 });
+const CANARD = wing({ rootChord: 2.4, tipChord: 0.48, span: 2.1, rootLE: -1, tipLE: 0.65, rise: -0.17 });
+const STAB = wing({ rootChord: 3.5, tipChord: 1.1, span: 3, rootLE: -1.65, tipLE: 0.35, rise: -0.2 });
+const FIN = wing({ rootChord: 4.1, tipChord: 1.4, span: 3.1, rootLE: 3.7, tipLE: 6.4 });
+const TAIL = wing({ rootChord: 5.6, tipChord: 1.5, span: 3.7, rootLE: 2.4, tipLE: 6.5 });
+const SPINE = loft([
+  [-3.0, 0.34, 0.38, 0.2, 2, 0.56], [-1, 0.54, 0.5, 0.2, 2, 0.55],
+  [3, 0.48, 0.45, 0.25, 2, 0.55], [7.8, 0.12, 0.24, 0.18, 2, 0.53],
+]);
+const FAIRING = loft([
+  [-3.1, 0.08, 0.12, 0.12, 2, 0.15],
+  [-1.4, 0.62, 0.57, 0.28, 2, 0.17],
+  [1.8, 0.83, 0.72, 0.52, 2, 0.1],
+  [5.8, 0.7, 0.71, 0.56, 2, 0.03],
+  [8.44, 0.59, 0.59, 0.59, 2, -0.02],
+], 32, true);
+const ATTACK_PAINT = camoPaint();
+ATTACK_PAINT.color.setRGB(1.4, 1.44, 1.48);
 
-function missile() {
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.6, 12).rotateX(Math.PI / 2), STORE));
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.45, 12).rotateX(-Math.PI / 2), STORE);
-  nose.position.z = -1.52;
-  g.add(nose);
-  for (let k = 0; k < 4; k++) {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.32, 0.36), DARK);
-    fin.position.z = 1.1;
-    fin.rotation.z = (k * Math.PI) / 2 + Math.PI / 4;
-    fin.translateY(0.15);
-    g.add(fin);
-  }
-  return g;
+function part(parent, geometry, material, x, y, z) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
 }
 
-// One side of the jet. The left side is the same group mirrored with scale.x = -1.
-function buildSide(side) {
-  const g = new THREE.Group();
-  g.scale.x = side;
-
-  const w = new THREE.Mesh(WING, PAINT);
-  w.position.set(0.9, -0.08, 0);
-  g.add(w);
-
-  const lerx = new THREE.Mesh(LERX, PAINT);
-  lerx.position.set(0.8, -0.04, 0);
-  g.add(lerx);
-
-  const intake = new THREE.Mesh(INTAKE, PAINT);
-  intake.position.x = 1.55;
-  g.add(intake);
-  const mouth = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.64).rotateY(Math.PI), DARK);
-  mouth.position.set(1.55, -0.19, -3.28);
-  g.add(mouth);
-
+function buildSide(g, attack, paint) {
+  part(g, attack ? DELTA : WING, paint, 0.9, -0.08, 0);
+  const offset = attack ? 1.13 : 1.5;
+  part(g, INTAKE, paint, offset, 0, 0);
+  part(g, new THREE.PlaneGeometry(0.8, 0.66).rotateY(Math.PI), DARK, offset, -0.19, -3.29);
   const stab = new THREE.Group();
-  stab.position.set(1.3, -0.02, 6.9);
-  stab.add(new THREE.Mesh(STAB, PAINT));
+  stab.position.set(...(attack ? [0.87, 0.32, -3.4] : [1.1, 0, 6.95]));
+  stab.add(new THREE.Mesh(attack ? CANARD : STAB, paint));
   g.add(stab);
-
-  const fin = new THREE.Mesh(FIN, PAINT);
-  fin.position.set(1.05, 0.32, 0);
-  fin.rotation.z = THREE.MathUtils.degToRad(64);
-  g.add(fin);
-
-  const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.3, 1.2), DARK);
-  pylon.position.set(3.7, -0.27, 1.3);
-  g.add(pylon);
-  const m = missile();
-  m.position.set(3.7, -0.5, 1.2);
-  g.add(m);
-  // Inner pylon, used by the attack jet's bombs.
-  const inner = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.3, 1.0), DARK);
-  inner.position.set(2.4, -0.27, 0.8);
-  inner.visible = false;
-  g.add(inner);
-
-  const nav = new THREE.Mesh(
-    new THREE.SphereGeometry(0.08, 8, 6),
-    new THREE.MeshBasicMaterial({ color: side < 0 ? '#ff3b30' : '#34ff7a' }),
-  );
-  nav.position.set(6.8, -0.18, 4.0);
-  g.add(nav);
-
-  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.58, 1.3, 14, 1, true).rotateX(Math.PI / 2), METAL);
-  nozzle.position.set(0.72, -0.02, 9.0);
-  g.add(nozzle);
-
-  return { group: g, stab, missile: m, inner };
+  if (attack) {
+    part(g, new THREE.BoxGeometry(0.14, 0.17, 2.95), STORE, 6.8, -0.18, 4.94);
+    for (const x of [2.4, 3.7]) part(g, new THREE.BoxGeometry(0.09, 0.42, 1.2), DARK, x, -0.32, x === 2.4 ? 0.8 : 1.9);
+  } else {
+    part(g, FIN, paint, 1.18, 0.18, 0).rotation.z = 1.02;
+    part(g, FAIRING, paint, 0.72, 0, 0);
+  }
+  const nav = new THREE.MeshBasicMaterial({ color: g.scale.x < 0 ? '#ff3b30' : '#34ff7a' });
+  part(g, new THREE.SphereGeometry(0.08, 8, 6), nav, 6.8, -0.18, attack ? 3.45 : 2);
+  return stab;
 }
 
 // Colors above 1 are brighter than white, so High mode's bloom makes them glow.
@@ -237,11 +230,20 @@ function flameMat(color, opacity, boost = 2) {
   });
 }
 
-function buildModel() {
+function buildModel(attack) {
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(FUSELAGE, PAINT));
+  const paint = attack ? ATTACK_PAINT : PAINT;
+  g.add(new THREE.Mesh(attack ? SLENDER : FUSELAGE, paint));
+  if (attack) {
+    g.add(new THREE.Mesh(SPINE, paint));
+    part(g, TAIL, paint, 0, 0.68, 0).rotation.z = Math.PI / 2;
+  }
   const canopy = new THREE.Mesh(CANOPY, GLASS);
   g.add(canopy);
+  const frame = part(g, loft([
+    [-5.34, 0.45, 0.425, 0.02, 2.2, 0.51],
+    [-5.25, 0.46, 0.44, 0.02, 2.2, 0.51],
+  ], 32), METAL, 0, 0, 0);
 
   const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), PILOT);
   helmet.position.set(0, 0.86, -4.75);
@@ -250,28 +252,52 @@ function buildModel() {
   seat.position.set(0, 0.7, -4.45);
   g.add(seat);
   // Cockpit parts live on their own layer so the cockpit camera can skip them.
-  for (const part of [canopy, helmet, seat]) part.layers.set(COCKPIT_LAYER);
+  for (const part of [canopy, frame, helmet, seat]) part.layers.set(COCKPIT_LAYER);
 
-  const sides = [buildSide(-1), buildSide(1)];
-  for (const s of sides) g.add(s.group);
+  const stabs = [-1, 1].map(side => {
+    const half = new THREE.Group();
+    half.scale.x = side;
+    g.add(half);
+    return buildSide(half, attack, paint);
+  });
 
   const outerGeo = new THREE.ConeGeometry(0.42, 4.2, 18, 1, true).rotateX(Math.PI / 2).translate(0, 0, 2.1);
   const innerGeo = new THREE.ConeGeometry(0.26, 2.6, 14, 1, true).rotateX(Math.PI / 2).translate(0, 0, 1.3);
+  // Fade the plume at its narrow end so it dissolves into the sky.
+  for (const geo of [outerGeo, innerGeo]) {
+    const colors = [];
+    for (let i = 0; i < geo.attributes.uv.count; i++) {
+      colors.push(1, 1, 1, 1 - geo.attributes.uv.getY(i));
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
+  }
   const diamondGeo = new THREE.SphereGeometry(0.16, 10, 8);
   const glowGeo = new THREE.CircleGeometry(0.46, 20);
   const flames = [];
   const diamonds = [];
   const glows = [];
-  for (const side of [-1, 1]) {
+  const radius = attack ? 0.73 : 0.59;
+  for (const x of attack ? [0] : [-0.72, 0.72]) {
+    const engine = new THREE.Group();
+    engine.position.set(x, -0.02, 8.4);
+    engine.scale.set(radius, radius, 1);
+    g.add(engine);
+    part(engine, new THREE.CylinderGeometry(0.96, 1, 0.44, 32, 1, true).rotateX(Math.PI / 2), DARK, 0, 0, 0.22);
+    const petals = new THREE.CylinderGeometry(0.83, 1, 0.84, 20, 1, true).rotateX(Math.PI / 2).toNonIndexed();
+    petals.computeVertexNormals();
+    part(engine, petals, METAL, 0, 0, 0.85);
+    part(engine, new THREE.CircleGeometry(0.98, 32), DARK, 0, 0, 0.41);
     const glow = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({ color: '#ff7a2e', transparent: true, fog: false }));
-    glow.position.set(side * 0.72, -0.02, 9.2);
-    g.add(glow);
+    glow.position.z = 0.48;
+    glow.scale.setScalar(1.76);
+    engine.add(glow);
     glows.push(glow);
 
     const flame = new THREE.Group();
-    flame.position.set(side * 0.72, -0.02, 9.65);
-    flame.add(new THREE.Mesh(outerGeo, flameMat('#ff9a4d', 0.7)));
-    flame.add(new THREE.Mesh(innerGeo, flameMat('#cfe6ff', 0.85)));
+    flame.position.z = 1.24;
+    flame.add(new THREE.Mesh(outerGeo, flameMat('#ff812b', 0.36)));
+    flame.add(new THREE.Mesh(innerGeo, flameMat('#ffcd7e', 0.5)));
+    for (const mesh of flame.children) mesh.material.vertexColors = true;
     for (let k = 0; k < 3; k++) {
       const d = new THREE.Mesh(diamondGeo, flameMat('#fff2d6', 0.9));
       d.position.z = 0.9 + k * 0.85;
@@ -279,7 +305,7 @@ function buildModel() {
       flame.add(d);
       diamonds.push(d);
     }
-    g.add(flame);
+    engine.add(flame);
     flames.push(flame);
   }
 
@@ -294,7 +320,7 @@ function buildModel() {
     }
   });
 
-  return { group: g, stabs: sides.map((s) => s.stab), sides, flames, diamonds, glows, strobe };
+  return { group: g, stabs, flames, diamonds, glows, strobe };
 }
 
 // Cockpit seen from the pilot's seat: a dark panel under the HUD with a button block and a
@@ -428,19 +454,17 @@ class Trail {
 }
 
 const _p = new THREE.Vector3();
-const TIPS = [new THREE.Vector3(-6.8, -0.18, 4.4), new THREE.Vector3(6.8, -0.18, 4.4)];
+const tips = z => [-6.8, 6.8].map(x => new THREE.Vector3(x, -0.18, z));
 
 export class Jet {
   constructor(scene) {
-    const parts = buildModel();
-    this.group = parts.group;
-    this.stabs = parts.stabs;
-    this.flames = parts.flames;
-    this.diamonds = parts.diamonds;
-    this.glows = parts.glows;
-    this.strobe = parts.strobe;
-    this.sides = parts.sides;
+    this.group = new THREE.Group();
+    this.models = { fighter: buildModel(false), attack: buildModel(true) };
+    this.models.fighter.tips = tips(3.15);
+    this.models.attack.tips = tips(6.4);
+    this.group.add(this.models.fighter.group, this.models.attack.group);
     this.bombsOnWings = [];
+    this.setType('fighter');
     this.flame = 0.4;
     this.trails = [new Trail(scene), new Trail(scene)];
     scene.add(this.group);
@@ -467,12 +491,9 @@ export class Jet {
   setType(type) {
     const attack = type === 'attack';
     this.type = type;
-    // Greener camo for the attack jet.
-    PAINT.color.set(attack ? '#c6d3b6' : '#ffffff');
-    for (const s of this.sides) {
-      s.missile.visible = !attack;
-      s.inner.visible = attack;
-    }
+    this.models.fighter.group.visible = !attack;
+    this.models.attack.group.visible = attack;
+    this.model = attack ? this.models.attack : this.models.fighter;
     this.setBombCount(attack ? this.bombsOnWings.length : 0);
   }
 
@@ -509,28 +530,28 @@ export class Jet {
     g.quaternion.copy(fm.quaternion);
     g.updateMatrixWorld();
 
-    this.stabs[0].rotation.x = -cmd.pitch * 0.3 + cmd.roll * 0.2;
-    this.stabs[1].rotation.x = -cmd.pitch * 0.3 - cmd.roll * 0.2;
+    this.model.stabs[0].rotation.x = -cmd.pitch * 0.3 + cmd.roll * 0.2;
+    this.model.stabs[1].rotation.x = -cmd.pitch * 0.3 - cmd.roll * 0.2;
 
     const target = fm.boost ? 1 : fm.throttle > 0 ? 0.62 : fm.throttle < 0 ? 0.12 : 0.4;
     this.flame += (target - this.flame) * 0.12;
-    for (const f of this.flames) {
-      f.scale.set(1, 1, this.flame * (0.92 + Math.random() * 0.08));
+    for (const f of this.model.flames) {
+      f.scale.set(1.85, 1.85, this.flame * (0.92 + Math.random() * 0.08));
       f.visible = this.flame > 0.05;
     }
     const ab = THREE.MathUtils.smoothstep(this.flame, 0.75, 0.98);
-    for (const d of this.diamonds) d.material.opacity = 0.9 * ab;
-    for (const glow of this.glows) glow.material.opacity = 0.35 + 0.65 * this.flame;
-    this.strobe.visible = performance.now() % 1400 < 90;
+    for (const d of this.model.diamonds) d.material.opacity = 0.9 * ab;
+    for (const glow of this.model.glows) glow.material.opacity = 0.35 + 0.65 * this.flame;
+    this.model.strobe.visible = performance.now() % 1400 < 90;
 
     const vapor = THREE.MathUtils.smoothstep(fm.g, 4.5, 8);
-    this.trails.forEach((t, i) => t.push(_p.copy(TIPS[i]).applyMatrix4(g.matrixWorld), vapor * 0.8));
+    this.trails.forEach((t, i) => t.push(_p.copy(this.model.tips[i]).applyMatrix4(g.matrixWorld), vapor * 0.8));
   }
 
   reset(fm) {
     this.group.visible = true;
     this.sync(fm, { pitch: 0, roll: 0 });
-    this.trails.forEach((t, i) => t.reset(_p.copy(TIPS[i]).applyMatrix4(this.group.matrixWorld)));
+    this.trails.forEach((t, i) => t.reset(_p.copy(this.model.tips[i]).applyMatrix4(this.group.matrixWorld)));
   }
 
   hide() {

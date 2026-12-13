@@ -207,16 +207,19 @@ reflectedLight.indirectDiffuse *= vBake.y;`)
   float slope = 1.0 - clamp(normalize(vWNormal).y, 0.0, 1.0);
   float macro = vNoise.x;
   float mid = vNoise.y;
-  float fine = wNoise(p * 0.45) * 0.5 + wNoise(p * 1.7) * 0.5;
+  vec2 strata = p + vec2(0.65, -0.35) * h;
+  float fissures = wNoise(strata * 0.052) * 0.65 + wNoise(strata * 0.17) * 0.35;
+  float fine = mix(wNoise(p * 0.45), fissures, smoothstep(80.0, 540.0, length(vWPos - cameraPosition)));
+  float relief = (mid - 0.5) * 105.0 + (fissures - 0.5) * 94.0;
 
-  vec3 grassA = vec3(0.105, 0.17, 0.05);
-  vec3 grassB = vec3(0.17, 0.22, 0.07);
+  vec3 grassA = vec3(0.063, 0.105, 0.062);
+  vec3 grassB = vec3(0.19, 0.205, 0.095);
   vec3 dry = vec3(0.30, 0.27, 0.13);
-  vec3 forest = vec3(0.045, 0.085, 0.035);
+  vec3 forest = vec3(0.023, 0.053, 0.039);
   vec3 sand = vec3(0.52, 0.45, 0.30);
   vec3 seabed = vec3(0.22, 0.27, 0.22);
-  vec3 rockA = vec3(0.20, 0.19, 0.17);
-  vec3 rockB = vec3(0.34, 0.32, 0.29);
+  vec3 rockA = vec3(0.063, 0.071, 0.078);
+  vec3 rockB = vec3(0.28, 0.265, 0.235);
   vec3 snow = vec3(0.86, 0.89, 0.93);
 
   vec3 col = mix(grassA, grassB, smoothstep(0.3, 0.7, mid));
@@ -230,7 +233,7 @@ reflectedLight.indirectDiffuse *= vBake.y;`)
   float plot = wHash(cell);
   vec3 crop = plot < 0.33 ? vec3(0.32, 0.28, 0.12) : (plot < 0.66 ? vec3(0.14, 0.21, 0.06) : vec3(0.24, 0.22, 0.10));
   float edge = min(min(inCell.x, 1.0 - inCell.x) * cellSize.x, min(inCell.y, 1.0 - inCell.y) * cellSize.y);
-  float farm = smoothstep(0.45, 0.35, macro) * (1.0 - smoothstep(0.03, 0.07, slope)) * smoothstep(6.0, 12.0, h) * (1.0 - smoothstep(90.0, 120.0, h));
+  float farm = (1.0 - smoothstep(0.35, 0.45, macro)) * (1.0 - smoothstep(0.03, 0.07, slope)) * smoothstep(6.0, 12.0, h) * (1.0 - smoothstep(90.0, 120.0, h));
   farm *= step(0.25, wHash(cell + 3.7));
   crop = mix(crop * 0.6, crop, smoothstep(1.5, 4.0, edge));
   crop *= 0.9 + 0.2 * wNoise(vec2(q.x * 0.02, q.y * 0.6) + plot * 40.0);
@@ -238,16 +241,17 @@ reflectedLight.indirectDiffuse *= vBake.y;`)
 
   col = mix(col, forest, smoothstep(0.45, 0.56, vForest + (mid - 0.5) * 0.08) * (1.0 - farm));
 
-  float rockMask = max(smoothstep(0.32, 0.46, slope + (fine - 0.5) * 0.12), smoothstep(250.0, 330.0, h + (mid - 0.5) * 80.0));
-  vec3 rock = mix(rockA, rockB, 0.5 + 0.5 * sin(h * 0.12 + mid * 6.0));
+  float cliff = smoothstep(0.12, 0.34, slope + (fissures - 0.5) * 0.23);
+  float rockMask = max(cliff, smoothstep(245.0, 365.0, h + relief));
+  vec3 rock = mix(rockA, rockB, smoothstep(0.23, 0.78, fissures + (mid - 0.5) * 0.6));
   col = mix(col, rock, rockMask);
 
-  float snowMask = smoothstep(380.0, 430.0, h + (mid - 0.5) * 70.0) * (1.0 - smoothstep(0.4, 0.6, slope));
+  float snowMask = smoothstep(445.0, 514.0, h + relief - slope * 155.0);
   col = mix(col, snow, snowMask);
 
   float beach = 1.0 - smoothstep(2.5, 7.0, h + (fine - 0.5) * 3.0 + (mid - 0.5) * 4.0);
   col = mix(col, sand, beach);
-  col = mix(col, seabed, smoothstep(0.0, -18.0, h));
+  col = mix(col, seabed, 1.0 - smoothstep(-18.0, 0.0, h));
 
   // Places (town, base, airfield...) sit on packed dirt.
   vec3 dirt = mix(vec3(0.19, 0.17, 0.13), vec3(0.25, 0.23, 0.19), mid);
@@ -261,23 +265,40 @@ reflectedLight.indirectDiffuse *= vBake.y;`)
 }
 
 // Water with moving ripples. It is see-through, so shallow water near the shore shows the seabed.
-function waterMaterial(time) {
+function waterMaterial(time, heights) {
+  // Sample the same elevation grid as the shore, with half a texel at each edge.
+  const depths = Uint8Array.from(heights, h => Math.min(255, Math.max(0, -h * 6)));
+  const depthMap = new THREE.DataTexture(depths, N + 1, N + 1, THREE.RedFormat);
+  depthMap.magFilter = depthMap.minFilter = THREE.LinearFilter;
+  depthMap.needsUpdate = true;
   const m = new THREE.MeshStandardMaterial({
     color: '#1b5566', roughness: 0.07, metalness: 0, transparent: true, opacity: 0.84, envMapIntensity: 1.1,
   });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = time;
+    shader.uniforms.uDepth = { value: depthMap };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform float uTime;
+uniform sampler2D uDepth;
 varying vec3 vWPos;
 ${GLSL_NOISE}
 float waveH(vec2 p) {
   return wNoise(p * 0.05 + uTime * vec2(0.22, 0.15)) * 0.65
        + wNoise(p * 0.13 - uTime * vec2(0.18, 0.27)) * 0.35;
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec2 coastUV = vWPos.xz / ${(S + CELL).toFixed(1)} + 0.5;
+  float depth = texture2D(uDepth, coastUV).r;
+  float swell = waveH(vWPos.xz);
+  float shoal = 1.0 - smoothstep(0.03, 0.72, depth + (swell - 0.5) * 0.14);
+  diffuseColor.rgb = mix(vec3(0.009, 0.058, 0.087), vec3(0.025, 0.32, 0.28), shoal);
+  diffuseColor.rgb += vec3(0.55) * (1.0 - smoothstep(0.035, 0.095, depth)) * smoothstep(0.27, 0.7, swell);
+  diffuseColor.rgb *= 0.82 + 0.36 * swell;
 }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, 0.32, smoothstep(150.0, 2500.0, length(vWPos - cameraPosition)));`)
@@ -461,9 +482,9 @@ function cloudLayer(scene, rand, look, haze) {
     const cy = 850 + rand() * 550;
     const n = 8 + Math.floor(rand() * 7);
     for (let j = 0; j < n && k < max; j++) {
-      const size = 140 + rand() * 180;
+      const size = 190 + rand() * 330;
       sc.set(size, size * 0.75, 1);
-      m.compose(p.set(cx + (rand() - 0.5) * 600, cy + rand() * 70, cz + (rand() - 0.5) * 400), q, sc);
+      m.compose(p.set(cx + (rand() - 0.5) * 950, cy + rand() * 165, cz + (rand() - 0.5) * 400), q, sc);
       mesh.setMatrixAt(k, m);
       rot[k] = (rand() - 0.5) * 0.5;
       shadeA[k] = rand();
@@ -557,6 +578,11 @@ export function createWorld(scene, renderer) {
   // Reflections and sky light: bake the sky into an environment map.
   const envScene = new THREE.Scene();
   envScene.add(new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), skyMaterial));
+  // The lower hemisphere reflects the island instead of a second bright sky.
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(390, 48), new THREE.MeshBasicMaterial({ color: '#414944' }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -36;
+  envScene.add(ground);
   let envTarget = null;
   function bakeEnvironment() {
     if (!renderer.isWebGLRenderer) return;
@@ -601,6 +627,9 @@ export function createWorld(scene, renderer) {
   const bake = new Float32Array(pos.count * 2);
   for (let i = 0; i < pos.count; i++) {
     const g = gridIndex[i];
+    // Broad patches of cloud shade break up the direct sunlight across the island.
+    const shade = smoothstep(0.42, 0.66, fbm(pos.getX(i) / 960, pos.getZ(i) / 960, 3, 724));
+    sunVis[g] *= 1 - shade * 0.58;
     bake[i * 2] = sunVis[g];
     bake[i * 2 + 1] = openSky[g];
   }
@@ -630,7 +659,7 @@ export function createWorld(scene, renderer) {
     // Combined baked light for objects standing on the ground (trees, buildings).
     return (0.55 + 0.45 * sampleGrid(sunVis, x, z, 1)) * (0.6 + 0.4 * sampleGrid(openSky, x, z, 1));
   }
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(80000, 80000).rotateX(-Math.PI / 2), waterMaterial(time));
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(80000, 80000).rotateX(-Math.PI / 2), waterMaterial(time, heights));
   scene.add(water);
 
   const rand = mulberry32(1337);
