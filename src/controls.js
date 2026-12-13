@@ -264,7 +264,6 @@ export class Controls {
     this.capture = null; // set by the menu while rebinding a key
     this.mdx = 0;
     this.mdy = 0;
-    this.keyAxes = { pitch: 0, roll: 0, yaw: 0 };
     this.mouseAxes = { x: 0, y: 0 };
     // Gamepad state, refreshed by poll() once per frame.
     this.gamepad = null;
@@ -348,7 +347,6 @@ export class Controls {
     this.down.clear();
     this.pressed.clear();
     this.mdx = this.mdy = 0;
-    this.keyAxes.pitch = this.keyAxes.roll = this.keyAxes.yaw = 0;
     this.mouseAxes.x = this.mouseAxes.y = 0;
     this.padPressed.clear();
     this.padLatch.afterburner = this.padLatch.freeLook = false;
@@ -585,11 +583,10 @@ export class Controls {
     const c = this.config;
     const axis = (pos, neg) => (this.held(pos) ? 1 : 0) - (this.held(neg) ? 1 : 0);
     const keyAxis = (pos, neg) => (this.keyHeld(pos) ? 1 : 0) - (this.keyHeld(neg) ? 1 : 0);
-    const kr = 1 - Math.exp(-dt * 9);
-    const ka = this.keyAxes;
-    ka.pitch += (keyAxis('pitchUp', 'pitchDown') - ka.pitch) * kr;
-    ka.roll += (keyAxis('rollRight', 'rollLeft') - ka.roll) * kr;
-    ka.yaw += (keyAxis('yawRight', 'yawLeft') - ka.yaw) * kr;
+    // The flight model already smooths angular rates, including key releases.
+    const keyPitch = keyAxis('pitchUp', 'pitchDown');
+    const keyRoll = keyAxis('rollRight', 'rollLeft');
+    const keyYaw = keyAxis('yawRight', 'yawLeft');
 
     const dx = this.mdx;
     const dy = this.mdy;
@@ -616,12 +613,12 @@ export class Controls {
       boost: this.held('afterburner'),
       zoom: this.held('zoom'),
       freeLook,
-      pitch: clamp(ka.pitch + padPitch, -1, 1),
-      roll: clamp(ka.roll + padRoll, -1, 1),
-      yaw: clamp(ka.yaw + padYaw, -1, 1),
-      keyPitch: ka.pitch,
-      keyRoll: ka.roll,
-      keyYaw: Math.abs(ka.yaw) > 0.05 ? ka.yaw : clamp(padYaw, -1, 1),
+      pitch: clamp(keyPitch + padPitch, -1, 1),
+      roll: clamp(keyRoll + padRoll, -1, 1),
+      yaw: clamp(keyYaw + padYaw, -1, 1),
+      keyPitch,
+      keyRoll,
+      keyYaw: Math.abs(keyYaw) > 0.05 ? keyYaw : clamp(padYaw, -1, 1),
       padPitch,
       padRoll,
       padYaw,
@@ -635,7 +632,7 @@ export class Controls {
       const step = Math.max(dt, 1 / 500);
       const tx = clamp((dx / step) * 0.0011 * c.sensX, -1.5, 1.5);
       const ty = clamp((-dy / step) * 0.0011 * c.sensPitch * (c.invertY ? -1 : 1), -1.5, 1.5);
-      const mr = 1 - Math.exp(-dt * 30);
+      const mr = 1 - Math.exp(-dt * 45);
       this.mouseAxes.x += (tx - this.mouseAxes.x) * mr;
       this.mouseAxes.y += (ty - this.mouseAxes.y) * mr;
       out.pitch = clamp(out.pitch + this.mouseAxes.y, -1, 1);

@@ -9,23 +9,24 @@ const KMH = 1 / 3.6;
 export const TUNING = {
   stallKmh: 170,
   minKmh: 230, // air brake target
-  cruiseKmh: 430, // no throttle input
-  fastKmh: 600, // throttle up target
-  maxKmh: 760, // afterburner target
-  vneKmh: 980,
-  sweetLowKmh: 380, // best turn band
-  sweetHighKmh: 490,
-  boostAccel: 20, // m/s², afterburner
-  throttleAccel: 8, // throttle up, weaker than gravity in a climb
-  brakeDecel: 42,
-  settleAccel: 5, // drift back to cruise when slower, weaker than gravity in a climb
-  overspeedDrag: 6, // drift back to cruise when faster, weaker than gravity in a dive
-  pitchRate: 64, // deg/s at best speed
-  rollRate: 190,
-  yawRate: 30,
-  pitchResponse: 7,
-  rollResponse: 11,
-  yawResponse: 5,
+  cruiseKmh: 600,
+  fastKmh: 830,
+  maxKmh: 1060,
+  vneKmh: 1320,
+  sweetLowKmh: 490,
+  sweetHighKmh: 685,
+  boostAccel: 55, // m/s²
+  throttleAccel: 28,
+  brakeDecel: 82,
+  settleAccel: 16,
+  overspeedDrag: 8,
+  pitchRate: 96, // deg/s at best speed
+  rollRate: 275,
+  yawRate: 48,
+  pitchResponse: 19,
+  rollResponse: 25,
+  yawResponse: 17,
+  pathResponse: 11, // how quickly the direction of travel follows the nose at full lift
   climbLoss: 0.85, // how much gravity trades speed for height
   turnBleed: 9, // m/s² lost at full pitch
   ceiling: 1700,
@@ -40,8 +41,9 @@ export const JET_TYPES = {
     name: 'Attack jet',
     summary: 'Slower and heavier, turns wider. Machine gun on 1, bombs on 2.',
     tuning: {
-      cruiseKmh: 380, fastKmh: 520, maxKmh: 640, sweetLowKmh: 330, sweetHighKmh: 430,
-      pitchRate: 52, rollRate: 150, yawRate: 26, boostAccel: 15, throttleAccel: 7,
+      cruiseKmh: 520, fastKmh: 715, maxKmh: 900, sweetLowKmh: 425, sweetHighKmh: 595,
+      pitchRate: 78, rollRate: 220, yawRate: 40, boostAccel: 43, throttleAccel: 22,
+      pitchResponse: 16, rollResponse: 21, yawResponse: 15, pathResponse: 9,
     },
   },
 };
@@ -64,7 +66,7 @@ const smoothstep = (a, b, x) => smooth((x - a) / (b - a));
 export function turnEfficiency(kmh) {
   const T = TUNING;
   if (kmh < T.sweetLowKmh) return 0.3 + 0.7 * smoothstep(T.stallKmh, T.sweetLowKmh, kmh);
-  if (kmh > T.sweetHighKmh) return 1 - 0.45 * smoothstep(T.sweetHighKmh, T.maxKmh, kmh);
+  if (kmh > T.sweetHighKmh) return 1 - 0.34 * smoothstep(T.sweetHighKmh, T.maxKmh, kmh);
   return 1;
 }
 
@@ -146,7 +148,7 @@ export class FlightModel {
     this.speed -= over * 60 * dt;
 
     // Flight path follows the nose while there is lift.
-    this.velDir.lerp(this.fwd, 1 - Math.exp(-dt * (0.6 + 5 * this.lift))).normalize();
+    this.velDir.lerp(this.fwd, 1 - Math.exp(-dt * (0.6 + (T.pathResponse - 0.6) * this.lift))).normalize();
     _v.copy(this.velDir).multiplyScalar(this.speed);
     _v.y -= ((1 - this.lift) * 9.81 + over * 40) * dt;
     this.speed = clamp(_v.length(), 15, T.vneKmh * KMH);

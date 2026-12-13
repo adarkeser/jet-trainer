@@ -281,7 +281,8 @@ function placeCamera(dt) {
   const cockpit = state.cameraMode === 'cockpit';
   camera.near = cockpit ? 0.25 : 1.5;
   const base = cockpit ? 78 : 63;
-  let fov = base + clamp((fm.kmh - TUNING.cruiseKmh) / 330, -0.5, 1) * 7;
+  const speedRange = TUNING.maxKmh - TUNING.cruiseKmh;
+  let fov = base + clamp((fm.kmh - TUNING.cruiseKmh) / speedRange, -0.5, 1) * 7;
   if (look.zoom) fov /= 1.8;
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * (look.zoom ? 12 : 4)));
 
