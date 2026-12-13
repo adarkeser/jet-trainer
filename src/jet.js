@@ -1,6 +1,7 @@
 // Jet model built in code (no downloaded assets), plus afterburner, wingtip trails and the crash effect.
-// Nose is -Z, up is +Y, right is +X. About 18 m long, 13.6 m span.
+// Nose is -Z, up is +Y, right is +X. About 18 m long, 13.6–14.8 m span.
 import * as THREE from 'three';
+import { body } from './airframes.js';
 import { dorsalMap, surfaceMap } from './livery.js';
 
 export const COCKPIT_LAYER = 1; // pilot, seat, canopy: chase view only
@@ -102,12 +103,13 @@ function loft(stations, segs = 40, capEnd = false) {
 }
 
 // Tapered surface with a NACA 00xx section. The span runs along +X from the root.
-function wing({ rootChord, tipChord, span, rootLE, tipLE, thick = 0.05, tipThick = thick, rise = 0, n = 12 }) {
+function wing({ rootChord, tipChord, span, rootLE, tipLE, thick = 0.05, tipThick = thick, rise = 0, breaks = [], n = 16 }) {
   const us = [];
   for (let i = 0; i <= n; i++) us.push((1 - Math.cos((Math.PI * i) / n)) / 2);
   const half = (u, t) => 5 * t * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1036 * u ** 4);
   const sections = [
     { x: 0, le: rootLE, c: rootChord, y: 0, t: thick },
+    ...breaks.map(([x, le, end, y, t]) => ({ x, le, c: end - le, y, t })),
     { x: span, le: tipLE, c: tipChord, y: rise, t: tipThick },
   ];
   const pos = [];
@@ -117,15 +119,18 @@ function wing({ rootChord, tipChord, span, rootLE, tipLE, thick = 0.05, tipThick
   }
   const ring = 2 * n;
   const idx = [];
-  for (let i = 0; i < ring; i++) {
-    const a = i;
-    const a1 = (i + 1) % ring;
-    idx.push(a, a1, a + ring, a1, a1 + ring, a + ring);
+  for (let j = 0; j < sections.length - 1; j++) {
+    for (let i = 0; i < ring; i++) {
+      const a = j * ring + i;
+      const a1 = j * ring + (i + 1) % ring;
+      idx.push(a, a1, a + ring, a1, a1 + ring, a + ring);
+    }
   }
-  const tip = sections[1];
+  const tip = sections.at(-1);
+  const base = (sections.length - 1) * ring;
   const center = pos.length / 3;
   pos.push(tip.x, tip.y, tip.le + tip.c * 0.4);
-  for (let i = 0; i < ring; i++) idx.push(center, ring + i, ring + ((i + 1) % ring));
+  for (let i = 0; i < ring; i++) idx.push(center, base + i, base + ((i + 1) % ring));
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   const uv = [];
@@ -140,62 +145,30 @@ function wing({ rootChord, tipChord, span, rootLE, tipLE, thick = 0.05, tipThick
   return geo;
 }
 
-const NOSE = [
-  [-9.6, 0.02, 0.02, 0.02, 2, -0.12],
-  [-9.1, 0.2, 0.15, 0.12, 1.6, -0.1],
-  [-8.1, 0.42, 0.3, 0.22, 1.6, -0.06],
-  [-6.6, 0.66, 0.47, 0.34, 1.7, -0.02],
-  [-5.0, 0.84, 0.6, 0.42, 1.8, 0],
-  [-3.5, 1.05, 0.64, 0.48, 1.9, 0],
-];
-const SLENDER = loft([...NOSE,
-  [-2, 1.07, 0.75, 0.7, 2.3],
-  [0, 1.12, 0.81, 0.78, 2.4],
-  [3, 1.04, 0.88, 0.8, 2.2],
-  [6, 0.91, 0.83, 0.79, 2],
-  [8.45, 0.74, 0.73, 0.73, 2],
-], 48, true);
-const FUSELAGE = loft([...NOSE,
-  [-2.0, 1.55, 0.6, 0.54, 2.3, 0],
-  [0.0, 1.85, 0.57, 0.58, 2.7, 0],
-  [2.5, 1.9, 0.55, 0.57, 2.8, 0],
-  [5.0, 1.72, 0.5, 0.54, 2.6, 0],
-  [7.0, 1.45, 0.45, 0.5, 2.4, 0],
-  [8.45, 1.28, 0.42, 0.46, 2.2, 0],
-], 48, true);
+// Extra sections shape the wing roots, clipped tips and control surface breaks.
+// Each intermediate section is [span position, leading z, trailing z, rise, thickness].
+const FIGHTER_TIP = 7.4;
+const WING = wing({ rootChord: 9.3, tipChord: 1.2, span: 5.9, rootLE: -3.75, tipLE: 1.32,
+  thick: 0.095, tipThick: 0.068, rise: -0.16, breaks: [
+    [1.35, -2.88, 5.23, 0.03, 0.079], [1.75, -2.65, 4.87, 0.02, 0.062],
+    [4.94, 0.31, 3.08, -0.12, 0.052], [5.7, 1.02, 2.68, -0.15, 0.06],
+  ] });
+const DELTA = wing({ rootChord: 8.54, tipChord: 1.25, span: 5.9, rootLE: -2.67, tipLE: 4.13,
+  thick: 0.092, tipThick: 0.073, rise: -0.12, breaks: [
+    [0.85, -2.15, 5.83, 0.02, 0.073], [1.65, -1.37, 5.74, 0.015, 0.053],
+    [1.7, -0.96, 5.73, 0.01, 0.052], [3.7, 1.28, 5.61, -0.04, 0.044],
+    [3.74, 1.65, 5.42, -0.045, 0.044], [5.64, 3.85, 5.38, -0.11, 0.062],
+  ] });
+const CANARD = wing({ rootChord: 2.31, tipChord: 0.44, span: 2.54, rootLE: -1.18, tipLE: 0.56,
+  thick: 0.075, tipThick: 0.15, rise: -0.25, breaks: [[2.33, 0.34, 1.05, -0.22, 0.10]] });
+const STAB = wing({ rootChord: 3.98, tipChord: 0.87, span: 3.76, rootLE: -1.96, tipLE: 0.39,
+  rise: -0.28, breaks: [[2.96, -0.08, 1.61, -0.24, 0.055]] });
+const FIN = wing({ rootChord: 5.22, tipChord: 1.14, span: 3.68, rootLE: 2.63, tipLE: 6.17,
+  thick: 0.075, breaks: [[0.75, 3.63, 7.85, 0, 0.058], [3.42, 5.86, 7.58, 0, 0.055]] });
+const TAIL = wing({ rootChord: 6.25, tipChord: 1.39, span: 3.58, rootLE: 2.24, tipLE: 7.04,
+  thick: 0.078, breaks: [[0.64, 3.81, 8.28, 0, 0.06], [2.82, 6.44, 8.17, 0, 0.058],
+    [3.14, 6.72, 8.53, 0, 0.063], [3.49, 6.99, 8.53, 0, 0.055]] });
 
-const CANOPY = loft([
-  [-6.9, 0.04, 0.02, 0.01, 2, 0.4],
-  [-6.1, 0.33, 0.27, 0.01, 2.2, 0.44],
-  [-5.1, 0.46, 0.43, 0.01, 2.2, 0.52],
-  [-4.0, 0.48, 0.46, 0.01, 2.2, 0.57],
-  [-3.0, 0.4, 0.36, 0.01, 2.2, 0.6],
-  [-2.2, 0.06, 0.05, 0.01, 2, 0.6],
-], 32);
-
-const INTAKE = loft([
-  [-3.3, 0.42, 0.34, 0.36, 5, -0.18],
-  [-1.2, 0.46, 0.4, 0.4, 5, -0.2],
-  [1.6, 0.28, 0.28, 0.3, 4, -0.12],
-], 24);
-
-const WING = wing({ rootChord: 8.3, tipChord: 1.45, span: 5.9, rootLE: -3.1, tipLE: 1.7, rise: -0.1 });
-const DELTA = wing({ rootChord: 8.9, tipChord: 1.35, span: 5.9, rootLE: -3.1, tipLE: 4.35, rise: -0.1 });
-const CANARD = wing({ rootChord: 2.4, tipChord: 0.48, span: 2.1, rootLE: -1, tipLE: 0.65, rise: -0.17 });
-const STAB = wing({ rootChord: 3.5, tipChord: 1.1, span: 3, rootLE: -1.65, tipLE: 0.35, rise: -0.2 });
-const FIN = wing({ rootChord: 4.1, tipChord: 1.4, span: 3.1, rootLE: 3.7, tipLE: 6.4 });
-const TAIL = wing({ rootChord: 5.6, tipChord: 1.5, span: 3.7, rootLE: 2.4, tipLE: 6.5 });
-const SPINE = loft([
-  [-3.0, 0.34, 0.38, 0.2, 2, 0.56], [-1, 0.54, 0.5, 0.2, 2, 0.55],
-  [3, 0.48, 0.45, 0.25, 2, 0.55], [7.8, 0.12, 0.24, 0.18, 2, 0.53],
-]);
-const FAIRING = loft([
-  [-3.1, 0.08, 0.12, 0.12, 2, 0.15],
-  [-1.4, 0.75, 0.51, 0.28, 2.6, 0.17],
-  [1.8, 1.06, 0.59, 0.52, 2.7, 0.1],
-  [5.8, 0.85, 0.61, 0.56, 2.4, 0.03],
-  [8.44, 0.59, 0.59, 0.59, 2, -0.02],
-], 32, true);
 const ATTACK_PAINT = camoPaint();
 ATTACK_PAINT.color.setRGB(1.4, 1.44, 1.48);
 
@@ -224,29 +197,65 @@ function part(parent, geometry, material, x, y, z) {
   return mesh;
 }
 
-function buildSide(g, attack, paint, wingPaint, finPaint, fairingPaint) {
-  part(g, attack ? DELTA : WING, wingPaint, 0.9, -0.08, 0);
-  const offset = attack ? 1.13 : 1.5;
-  const shoulder = wing({ rootChord: 6.4, tipChord: 0.62, span: attack ? 1.48 : 2.05,
-    rootLE: -4.7, tipLE: attack ? -1.1 : -1.52, thick: 0.092, rise: -0.18 });
-  part(g, shoulder, paint, 0.68, 0.14, 0);
-  part(g, INTAKE, paint, offset, 0, 0);
-  part(g, new THREE.PlaneGeometry(0.8, 0.66).rotateY(Math.PI), DARK, offset, -0.19, -3.29);
+// A recessed opening with a rolled front edge and a swept outer wall.
+function inlet(g, attack, paint) {
+  const x = attack ? 1.29 : 1.66;
+  const z = attack ? -4.25 : -4.15;
+  const shell = loft([
+    [0, 0.58, 0.51, 0.52, 3.4], [0.12, 0.62, 0.55, 0.55, 3.4],
+    [0.62, 0.66, 0.59, 0.63, 3.6], [1.84, 0.62, 0.61, 0.67, 3],
+    [3.8, 0.46, 0.54, 0.49, 2.4], [6.1, 0.13, 0.18, 0.16, 2],
+  ], 40, true);
+  const duct = loft([[0, 0.58, 0.51, 0.52, 3.4], [0.055, 0.52, 0.44, 0.45, 3.4],
+    [0.52, 0.43, 0.38, 0.38, 3], [0.68, 0, 0, 0, 2]], 40);
+  const inside = DARK.clone();
+  inside.side = THREE.BackSide;
+  for (const geo of [shell, duct]) {
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const u = pos.getX(i), v = pos.getY(i), d = pos.getZ(i);
+      const sweep = (attack ? 0.51 : 0.54) * u - 0.43 * v;
+      pos.setXYZ(i, u + v * 0.24 - d * 0.116, v, d + sweep * Math.max(0, 1 - d / 2));
+    }
+    geo.computeVertexNormals();
+    part(g, geo, geo === shell ? paint : inside, x, -0.24, z);
+  }
+}
+
+function buildSide(g, attack, paint, wingPaint, finPaint) {
+  const mainWing = part(g, attack ? DELTA : WING, wingPaint, 0.9, attack ? -0.06 : 0.09, 0);
+  if (!attack) mainWing.scale.x = (FIGHTER_TIP - 0.9) / WING.userData.span;
+  inlet(g, attack, paint);
+  const shoulder = wing({ rootChord: 6.6, tipChord: 0.48, span: attack ? 1.34 : 2.03,
+    rootLE: attack ? -4.06 : -5.38, tipLE: attack ? -1.55 : -2.04, thick: 0.085, rise: -0.21 });
+  part(g, shoulder, paint, 0.65, 0.31, 0);
   const stab = new THREE.Group();
-  stab.position.set(...(attack ? [0.87, 0.32, -3.4] : [1.1, 0, 6.95]));
+  stab.position.set(...(attack ? [0.94, 0.44, -2.25] : [1.29, 0.06, 7.28]));
   stab.add(new THREE.Mesh(attack ? CANARD : STAB, paint));
   g.add(stab);
   if (attack) {
+    const pivot = loft([[-4.08, 0.03, 0.03, 0.03, 2], [-3.52, 0.26, 0.19, 0.26, 2],
+      [-1.74, 0.36, 0.3, 0.33, 2], [0.68, 0.23, 0.26, 0.22, 2]], 24, true);
+    part(g, pivot, paint, 1.16, 0.45, 0);
     const rail = loft([[-1.55, 0.04, 0.035, 0.035, 3], [-1.4, 0.095, 0.1, 0.1, 4],
       [1.31, 0.095, 0.1, 0.1, 4], [1.48, 0.07, 0.055, 0.055, 3]], 12, true);
-    part(g, rail, STORE, 6.8, -0.18, 4.94);
+    part(g, rail, STORE, 6.8, -0.18, 4.72).scale.z = 1.36;
+    // Raised ridges run aft from the wing roots, one on either side of the fin.
+    const ridge = loft([[3.72, 0.05, 0.06, 0.06, 2], [4.9, 0.26, 0.21, 0.22, 2],
+      [6.9, 0.21, 0.16, 0.16, 2], [8.03, 0.035, 0.035, 0.035, 2]], 20, true);
+    part(g, ridge, paint, 0.94, 0.28, -0.5);
+    const blister = loft([[4.56, 0.025, 0.025, 0.025, 2], [5.24, 0.13, 0.085, 0.15, 2],
+      [5.87, 0.11, 0.08, 0.13, 2], [6.33, 0.028, 0.025, 0.025, 2]], 16, true);
+    for (const x of [2.39, 4.59]) part(g, blister, paint, x, -0.17, 0);
     for (const x of [2.4, 3.7]) part(g, new THREE.BoxGeometry(0.09, 0.42, 1.2), DARK, x, -0.32, x === 2.4 ? 0.8 : 1.9);
   } else {
-    part(g, FIN, finPaint, 1.18, 0.18, 0).rotation.z = 1.02;
-    part(g, FAIRING, fairingPaint, 0.72, 0, 0);
+    part(g, FIN, finPaint, 1.48, 0.28, 0).rotation.z = 1.085;
+    const fillet = loft([[2.45, 0.055, 0.05, 0.05, 2], [4.22, 0.36, 0.4, 0.24, 2],
+      [6.25, 0.33, 0.32, 0.26, 2], [8.18, 0.05, 0.04, 0.05, 2]], 24, true);
+    part(g, fillet, paint, 1.55, 0.33, 0);
   }
   const nav = new THREE.MeshBasicMaterial({ color: g.scale.x < 0 ? '#ff3b30' : '#34ff7a' });
-  part(g, new THREE.SphereGeometry(0.08, 8, 6), nav, 6.8, -0.18, attack ? 3.45 : 2);
+  part(g, new THREE.SphereGeometry(0.08, 8, 6), nav, attack ? 6.8 : FIGHTER_TIP, attack ? -0.18 : -0.07, attack ? 2.97 : 1.6);
   return stab;
 }
 
@@ -264,50 +273,101 @@ function buildModel(attack) {
   const finPaint = markedPaint(attack ? TAIL : FIN, attack, true);
   const markings = dorsalMap(attack);
   const skin = mappedPaint(markings, attack, 'position.xz / vec2(5.0, 20.0) + 0.5');
-  const fairingPaint = attack ? null : mappedPaint(markings, false,
-    '(position.xz + vec2(0.72, 0.0)) / vec2(5.0, 20.0) + 0.5');
-  g.add(new THREE.Mesh(attack ? SLENDER : FUSELAGE, skin));
+  const hull = body(attack);
+  part(g, hull, skin, 0, 0, 0).layers.set(COCKPIT_LAYER);
+  // Keep the existing cockpit eye and panel clearance with a lowered interior coaming.
+  const nose = hull.clone();
+  const positions = nose.attributes.position;
+  const indices = nose.index.array;
+  let end = 0;
+  while (end < indices.length && positions.getZ(indices[end]) < EYE.z - 1.4) end += 3;
+  nose.setDrawRange(0, end);
+  const coaming = part(g, nose, skin, 0, 0, 0);
+  coaming.scale.y = 0.65;
+  coaming.layers.set(COCKPIT_VIEW_LAYER);
   if (attack) {
-    g.add(new THREE.Mesh(SPINE, skin));
-    part(g, TAIL, finPaint, 0, 0.68, 0).rotation.z = Math.PI / 2;
+    const spine = loft([
+      [-3.36, 0.31, 0.21, 0.23, 2, 0.91], [-2.64, 0.49, 0.34, 0.29, 2.4, 0.98],
+      [-1.17, 0.54, 0.36, 0.24, 2.5, 1.01], [0.86, 0.48, 0.32, 0.24, 2.4, 1.01],
+      [2.6, 0.38, 0.28, 0.24, 2, 0.97], [5.45, 0.20, 0.2, 0.2, 2, 0.91],
+    ], 32, true);
+    part(g, spine, skin, 0, 0, 0).layers.set(COCKPIT_LAYER);
+    const tailRoot = loft([
+      [1.6, 0.12, 0.18, 0.12, 2], [3.45, 0.38, 0.48, 0.21, 1.5],
+      [5.8, 0.45, 0.56, 0.3, 1.38], [7.7, 0.29, 0.43, 0.27, 1.42],
+      [8.36, 0.045, 0.07, 0.18, 2],
+    ], 32, true);
+    part(g, tailRoot, paint, 0, 0.88, 0);
+    const fin = new THREE.Group();
+    fin.position.y = 0.87;
+    fin.scale.y = 0.8;
+    g.add(fin);
+    part(fin, TAIL, finPaint, 0, 0, 0).rotation.z = Math.PI / 2;
+    const blade = wing({ rootChord: 0.66, tipChord: 0.19, span: 0.48, rootLE: 0, tipLE: 0.54, thick: 0.12 });
+    part(g, blade, paint, 0, 1.28, -0.75).rotation.z = Math.PI / 2;
+    const cap = loft([[6.54, 0.012, 0.015, 0.015, 2], [6.95, 0.12, 0.10, 0.1, 2],
+      [8.4, 0.1, 0.09, 0.09, 2], [8.66, 0.04, 0.04, 0.04, 2]], 16, true);
+    part(fin, cap, DARK, 0, 2.79, -0.2);
+    const tip = wing({ rootChord: 1.33, tipChord: 0.62, span: 0.65, rootLE: 7.0, tipLE: 7.84 });
+    part(fin, tip, DARK, 0, 3.47, 0).rotation.z = Math.PI / 2;
   }
-  const canopy = new THREE.Mesh(CANOPY, GLASS);
-  g.add(canopy);
-  const frame = part(g, loft([
-    [-5.34, 0.45, 0.425, 0.02, 2.2, 0.51],
-    [-5.25, 0.46, 0.44, 0.02, 2.2, 0.51],
-  ], 32), METAL, 0, 0, 0);
-
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), PILOT);
-  helmet.position.set(0, 0.8, -4.75);
+  const glass = [
+    [-6.96, 0.08, 0.07, 0.1, 2, 0.54], [-6.55, 0.39, 0.34, 0.16, 2, 0.58],
+    [-6.04, 0.53, 0.56, 0.18, 2, 0.61], [-5.46, 0.62, 0.72, 0.17, 2.1, 0.64],
+    [-4.87, 0.65, 0.76, 0.17, 2.15, 0.66], [-4.27, 0.63, 0.71, 0.17, 2, 0.69],
+    [-3.76, 0.55, 0.59, 0.18, 2, 0.71], [-3.28, 0.39, 0.43, 0.15, 2, 0.76],
+    [-2.83, 0.09, 0.22, 0.14, 2, 0.79],
+  ];
+  for (const section of glass) section[0] += attack ? 0.33 : -0.29;
+  const glazing = GLASS.clone();
+  glazing.opacity = attack ? 0.36 : 0.67;
+  const canopy = part(g, loft(glass, 48), glazing, 0, 0, 0);
+  const band = glass[3];
+  const frame = part(g, loft([-0.04, 0.04].map(d =>
+    [band[0] + d, 0.635, 0.745, 0.18, 2.1, 0.64]), 48), METAL, 0, 0, 0);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 16), new THREE.MeshStandardMaterial({
+    color: '#989886', roughness: 0.42,
+  }));
+  helmet.position.set(0, 1.085, -4.75);
   g.add(helmet);
+  const headrest = part(g, new THREE.BoxGeometry(0.44, 0.32, 0.18), PILOT, 0, 1.08, -4.28);
+  const visor = part(g, new THREE.SphereGeometry(0.186, 20, 12), DARK, 0, 1.11, -4.814);
+  visor.scale.y = 0.55;
+  const harness = new THREE.MeshStandardMaterial({ color: '#948160', roughness: 0.8 });
+  for (const side of [-1, 1]) {
+    const strap = part(g, new THREE.BoxGeometry(0.063, 0.32, 0.075), harness, side * 0.16, 0.93, -4.86);
+    strap.rotation.x = 0.5;
+    const arm = part(g, new THREE.SphereGeometry(0.096, 12, 8), PILOT, side * 0.265, 0.9, -4.86);
+    arm.scale.z = 2.24;
+    arm.rotation.x = -0.43;
+    const brace = part(g, new THREE.BoxGeometry(0.074, 0.072, 0.7), METAL, side * 0.285, 1, -4.02);
+    brace.rotation.x = 0.24;
+    for (const detail of [strap, arm, brace]) detail.layers.set(COCKPIT_LAYER);
+  }
+  const torso = part(g, new THREE.SphereGeometry(0.23, 16, 12), PILOT, 0, 0.85, -4.74);
+  torso.scale.set(1.23, 1.15, 0.83);
   const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.55, 0.2), DARK);
-  seat.position.set(0, 0.7, -4.45);
+  seat.position.set(0, 0.91, -4.45);
   g.add(seat);
-  const rim = part(g, loft([
-    [-6.93, 0.08, 0.04, 0.05, 2, 0.42], [-6.1, 0.4, 0.14, 0.12, 2, 0.43],
-    [-5, 0.54, 0.16, 0.12, 2, 0.49], [-4, 0.56, 0.17, 0.15, 2, 0.54],
-    [-2.8, 0.45, 0.28, 0.14, 2, 0.55], [-1.35, 0.12, 0.12, 0.13, 2, 0.56],
-  ]), DARK, 0, 0, 0);
+  const rim = part(g, loft(glass.map(([z, w, , , n, y]) =>
+    [z, w + 0.045, 0.15, 0.18, n, y])), DARK, 0, 0, 0);
   // Cockpit parts live on their own layer so the cockpit camera can skip them.
-  for (const part of [canopy, frame, rim, helmet, seat]) part.layers.set(COCKPIT_LAYER);
+  for (const part of [canopy, frame, rim, helmet, headrest, visor, torso, seat]) part.layers.set(COCKPIT_LAYER);
 
   const stabs = [-1, 1].map(side => {
     const half = new THREE.Group();
     half.scale.x = side;
     g.add(half);
-    return buildSide(half, attack, paint, wingPaint, finPaint, fairingPaint);
+    return buildSide(half, attack, paint, wingPaint, finPaint);
   });
 
-  const outerGeo = new THREE.ConeGeometry(0.42, 4.2, 18, 1, true).rotateX(Math.PI / 2).translate(0, 0, 2.1);
-  const innerGeo = new THREE.ConeGeometry(0.26, 2.6, 14, 1, true).rotateX(Math.PI / 2).translate(0, 0, 1.3);
-  const diamondGeo = new THREE.SphereGeometry(0.16, 10, 8);
+  const outerGeo = new THREE.CylinderGeometry(0.245, 0.42, 4.2, 32, 1, true).rotateX(Math.PI / 2).translate(0, 0, 2.1);
+  const innerGeo = new THREE.CylinderGeometry(0.16, 0.26, 2.6, 32, 1, true).rotateX(Math.PI / 2).translate(0, 0, 1.3);
   const glowGeo = new THREE.CircleGeometry(0.46, 20);
   const flames = [];
-  const diamonds = [];
   const glows = [];
-  const radius = attack ? 0.73 : 0.59;
-  for (const x of attack ? [0] : [-0.72, 0.72]) {
+  const radius = attack ? 0.82 : 0.76;
+  for (const x of attack ? [0] : [-0.845, 0.845]) {
     const engine = new THREE.Group();
     engine.position.set(x, -0.02, 8.4);
     engine.scale.set(radius, radius, 1);
@@ -342,10 +402,10 @@ function buildModel(attack) {
 
     const flame = new THREE.Group();
     flame.position.z = 1.24;
-    flame.add(new THREE.Mesh(outerGeo, flameMat('#ff812b', 0.36)));
-    flame.add(new THREE.Mesh(innerGeo, flameMat('#ffcd7e', 0.5)));
+    flame.add(new THREE.Mesh(outerGeo, flameMat('#ff6817', 0.23)));
+    flame.add(new THREE.Mesh(innerGeo, flameMat('#ffac48', 0.32)));
     for (const mesh of flame.children) {
-      // Fade in the fragment shader so the pointed end disappears at cruise.
+      // Fade continuously along the plume, including at full boost.
       mesh.material.onBeforeCompile = shader => {
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', '#include <common>\nvarying float vPlume;')
@@ -354,13 +414,6 @@ function buildModel(attack) {
           .replace('#include <common>', '#include <common>\nvarying float vPlume;')
           .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= 1.0 - smoothstep(0.0, 0.86, vPlume);');
       };
-    }
-    for (let k = 0; k < 3; k++) {
-      const d = new THREE.Mesh(diamondGeo, flameMat('#fff2d6', 0.9));
-      d.position.z = 0.9 + k * 0.85;
-      d.scale.set(1 - k * 0.2, 1 - k * 0.2, 2);
-      flame.add(d);
-      diamonds.push(d);
     }
     engine.add(flame);
     flames.push(flame);
@@ -377,7 +430,7 @@ function buildModel(attack) {
     }
   });
 
-  return { group: g, stabs, flames, diamonds, glows, strobe };
+  return { group: g, stabs, flames, glows, strobe };
 }
 
 // Cockpit seen from the pilot's seat: a dark panel under the HUD with a button block and a
@@ -511,14 +564,14 @@ class Trail {
 }
 
 const _p = new THREE.Vector3();
-const tips = z => [-6.8, 6.8].map(x => new THREE.Vector3(x, -0.18, z));
+const tips = (span, y, z) => [-span, span].map(x => new THREE.Vector3(x, y, z));
 
 export class Jet {
   constructor(scene) {
     this.group = new THREE.Group();
     this.models = { fighter: buildModel(false), attack: buildModel(true) };
-    this.models.fighter.tips = tips(3.15);
-    this.models.attack.tips = tips(6.4);
+    this.models.fighter.tips = tips(FIGHTER_TIP, -0.07, 2.52);
+    this.models.attack.tips = tips(6.8, -0.18, 6.73);
     this.group.add(this.models.fighter.group, this.models.attack.group);
     this.bombsOnWings = [];
     this.setType('fighter');
@@ -593,11 +646,9 @@ export class Jet {
     const target = fm.boost ? 1 : fm.throttle > 0 ? 0.62 : fm.throttle < 0 ? 0.12 : 0.4;
     this.flame += (target - this.flame) * 0.12;
     for (const f of this.model.flames) {
-      f.scale.set(1.85, 1.85, this.flame ** 1.6 * (0.92 + Math.random() * 0.08));
+      f.scale.set(1.68, 1.68, 0.72 * this.flame ** 1.6 * (0.92 + Math.random() * 0.08));
       f.visible = this.flame > 0.05;
     }
-    const ab = THREE.MathUtils.smoothstep(this.flame, 0.75, 0.98);
-    for (const d of this.model.diamonds) d.material.opacity = 0.9 * ab;
     for (const glow of this.model.glows) glow.material.opacity = 0.35 + 0.65 * this.flame;
     this.model.strobe.visible = performance.now() % 1400 < 90;
 

@@ -30,7 +30,25 @@ export function surfaceMap(geometry, attack, tail) {
   function strip(edge, start, end, offset, width, color) {
     path([[start, edge(start) + offset], [end, edge(end) + offset]], color, width);
   }
-  if (tail) {
+  if (tail && attack) {
+    ctx.fillStyle = '#162f27';
+    ctx.fillRect(0, 0, span, 9);
+    ctx.save();
+    ctx.translate(1.49, 6.78);
+    path([[0, -0.94], [0.59, 0], [0, 0.94], [-0.59, 0]], '#ffd73b');
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.345, 0, 2 * Math.PI);
+    ctx.fillStyle = '#152954';
+    ctx.fill();
+    ctx.clip();
+    ctx.beginPath();
+    ctx.moveTo(0.09, -0.38);
+    ctx.quadraticCurveTo(0.12, 0, -0.14, 0.36);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 0.067;
+    ctx.stroke();
+    ctx.restore();
+  } else if (tail) {
     path([[span - 0.83, 1], [span, 1], [span, 9], [span - 0.83, 9]], '#49545f');
     path([[span - 0.72, 1], [span - 0.72, 9]], '#c3a36a', 0.085);
     ctx.save();
@@ -38,7 +56,7 @@ export function surfaceMap(geometry, attack, tail) {
     ctx.rotate(Math.PI / 2);
     ctx.fillStyle = '#525b62';
     ctx.font = 'bold 0.5px monospace';
-    ctx.fillText(attack ? '808' : '101', 0, 0);
+    ctx.fillText('101', 0, 0);
     ctx.restore();
   } else {
     // Original compass insignia.
