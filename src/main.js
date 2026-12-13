@@ -94,10 +94,9 @@ const lookEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 const camQuat = new THREE.Quaternion();
 const targetQuat = new THREE.Quaternion();
-const tilt = new THREE.Quaternion();
-const pitchAxis = new THREE.Vector3(1, 0, 0);
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
-const CHASE_OFFSET = new THREE.Vector3(0, 9.2, 22.5);
+const CHASE_HEIGHT = 6.1;
+const CHASE_DISTANCE = 23.5;
 const COCKPIT_OFFSET = EYE;
 const _v = new THREE.Vector3();
 
@@ -270,25 +269,28 @@ function placeCamera(dt) {
   else targetQuat.copy(fm.quaternion);
   lookQuat.setFromEuler(lookEuler.set(look.pitch, look.yaw, 0));
 
-  if (state.cameraMode === 'cockpit') {
+  const cockpit = state.cameraMode === 'cockpit';
+  camera.near = cockpit ? 0.25 : 1.5;
+  const base = cockpit ? 78 : 63;
+  let fov = base + clamp((fm.kmh - TUNING.cruiseKmh) / 330, -0.5, 1) * 7;
+  if (look.zoom) fov /= 1.8;
+  camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * (look.zoom ? 12 : 4)));
+
+  if (cockpit) {
     camQuat.slerp(targetQuat, aimMode ? 1 - Math.exp(-dt * 12) : 1);
     camera.position.copy(COCKPIT_OFFSET).applyQuaternion(fm.quaternion).add(fm.position);
     camera.quaternion.copy(camQuat).multiply(lookQuat);
   } else {
-    camQuat.slerp(targetQuat, 1 - Math.exp(-dt * 10.5));
+    // Follow the jet directly unless the controls supply an independent look direction.
+    if (aimMode) camQuat.slerp(targetQuat, 1 - Math.exp(-dt * 10.5));
+    else camQuat.copy(targetQuat);
     camera.quaternion.copy(camQuat).multiply(lookQuat);
-    camera.position.copy(CHASE_OFFSET).applyQuaternion(camera.quaternion).add(fm.position);
-  }
-
-  camera.near = state.cameraMode === 'cockpit' ? 0.25 : 1.5;
-  const base = state.cameraMode === 'cockpit' ? 78 : 55;
-  let fov = base + clamp((fm.kmh - TUNING.cruiseKmh) / 330, -0.5, 1) * 7;
-  if (look.zoom) fov /= 1.8;
-  camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * (look.zoom ? 12 : 4)));
-  if (state.cameraMode === 'chase') {
-    // Ease the sightline back toward the horizon during zoom and cockpit transitions.
-    const pitch = Math.min(0.293, THREE.MathUtils.degToRad(camera.fov) * 0.31);
-    camera.quaternion.multiply(tilt.setFromAxisAngle(pitchAxis, -pitch));
+    // Back away as zoom narrows the view so the tail stays on screen.
+    const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const distance = Math.max(CHASE_DISTANCE, 10 + CHASE_HEIGHT / (0.73 * halfHeight));
+    camera.position.set(0, CHASE_HEIGHT, distance).applyQuaternion(camera.quaternion).add(fm.position);
+    // Converge the elevated view on the forward centerline in the middle distance.
+    camera.rotateX(-Math.atan2(CHASE_HEIGHT, 520 + distance));
   }
   camera.updateProjectionMatrix();
 }
