@@ -96,6 +96,12 @@ const camQuat = new THREE.Quaternion();
 const targetQuat = new THREE.Quaternion();
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const CHASE_HEIGHT = 6.1;
+const chaseForward = new THREE.Vector3();
+const targetForward = new THREE.Vector3();
+const swing = new THREE.Quaternion();
+const identity = new THREE.Quaternion();
+const localUp = new THREE.Vector3();
+const chaseShift = new THREE.Vector2();
 const CHASE_DISTANCE = 23.5;
 const COCKPIT_OFFSET = EYE;
 const _v = new THREE.Vector3();
@@ -123,6 +129,7 @@ function respawn() {
   cmd.boost = false;
   look.yaw = look.pitch = 0;
   syncAimToJet();
+  chaseShift.set(0, 0);
   camQuat.copy(fm.quaternion);
   placeCamera(1);
 }
@@ -277,18 +284,39 @@ function placeCamera(dt) {
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * (look.zoom ? 12 : 4)));
 
   if (cockpit) {
+    chaseShift.set(0, 0);
     camQuat.slerp(targetQuat, aimMode ? 1 - Math.exp(-dt * 12) : 1);
     camera.position.copy(COCKPIT_OFFSET).applyQuaternion(fm.quaternion).add(fm.position);
     camera.quaternion.copy(camQuat).multiply(lookQuat);
   } else {
-    // Follow the jet directly unless the controls supply an independent look direction.
-    if (aimMode) camQuat.slerp(targetQuat, 1 - Math.exp(-dt * 10.5));
-    else camQuat.copy(targetQuat);
+    // Follow the nose quickly, but let the wings bank ahead of the horizon.
+    // A shortest-arc correction avoids Euler flips in loops and inverted flight.
+    const rollRate = 2.8;
+    const followRate = aimMode ? 10.5 : 13;
+    camQuat.slerp(targetQuat, 1 - Math.exp(-rollRate * dt));
+    chaseForward.set(0, 0, -1).applyQuaternion(camQuat);
+    targetForward.set(0, 0, -1).applyQuaternion(targetQuat);
+    swing.setFromUnitVectors(chaseForward, targetForward);
+    swing.slerp(identity, Math.exp(-(followRate - rollRate) * dt));
+    camQuat.premultiply(swing).normalize();
+
+    // Translate the boom independently of its orientation. The bank visible
+    // from the camera moves the aircraft across frame and lifts it in a roll.
+    swing.copy(camQuat).invert();
+    localUp.copy(fm.up).applyQuaternion(swing);
+    const bank = localUp.x;
+    const side = clamp(8.8 * bank + 5 * fm.angVel.y, -7, 7);
+    const lift = clamp(4.5 * bank * bank + 3 * (1 - localUp.y) + 3.2 * fm.angVel.x, 0, 10);
+    const response = 1 - Math.exp(-dt * 8);
+    chaseShift.x += (side - chaseShift.x) * response;
+    chaseShift.y += (lift - chaseShift.y) * response;
+
     camera.quaternion.copy(camQuat).multiply(lookQuat);
-    // Back away as zoom narrows the view so the tail stays on screen.
     const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const distance = Math.max(CHASE_DISTANCE, 10 + CHASE_HEIGHT / (0.73 * halfHeight));
-    camera.position.set(0, CHASE_HEIGHT, distance).applyQuaternion(camera.quaternion).add(fm.position);
+    const travel = Math.min(1, halfHeight / 0.58);
+    camera.position.set(chaseShift.x * travel, CHASE_HEIGHT - chaseShift.y * travel, distance)
+      .applyQuaternion(camera.quaternion).add(fm.position);
     // Converge the elevated view on the forward centerline in the middle distance.
     camera.rotateX(-Math.atan2(CHASE_HEIGHT, 520 + distance));
   }
