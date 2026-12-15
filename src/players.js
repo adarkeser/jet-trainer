@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { COCKPIT_LAYER, COCKPIT_VIEW_LAYER, Explosion } from './jet.js';
 import { Targets } from './targets.js';
 
-// Reuse the range's hit tests. Only the host awards points.
+// Reuse the range's hit tests. Only the host awards points. Movement comes from track.js.
 export class Players {
   list = [];
   hitTest = Targets.prototype.hitTest;
@@ -18,8 +18,9 @@ export class Players {
     return false;
   }
 
-  update(dt) {
-    const { pilots, id } = this.room;
+  // now: this frame's time in seconds
+  update(dt, now) {
+    const { pilots, tracks, id } = this.room;
     for (const t of this.list) {
       t.fx.update(dt);
       const p = pilots[t.slot];
@@ -29,13 +30,13 @@ export class Players {
       }
     }
     pilots.forEach((p, slot) => {
-      if (slot === id || !p?.pose?.[8] || !p.hp) return;
+      if (slot === id || !p?.pose?.[8] || !p.hp || !tracks[slot]) return;
       let t = this.list.find(x => x.slot === slot);
       if (!t) {
         const mesh = new THREE.Group();
         this.scene.add(mesh);
         t = { mesh, slot, pos: mesh.position, kind: 'air', radius: 6, models: [],
-          next: new THREE.Vector3(), rotation: new THREE.Quaternion(), fx: new Explosion(this.scene) };
+          fx: new Explosion(this.scene) };
         this.list.push(t);
       }
       const type = p.pose[7] ? 1 : 0;
@@ -52,9 +53,7 @@ export class Players {
         t.mesh.add(model);
       }
       t.models.forEach((model, i) => { model.visible = i === type; });
-      const blend = t.alive && t.key === p.key ? 1 - Math.exp(-dt * 24) : 1;
-      t.pos.lerp(t.next.fromArray(p.pose), blend);
-      t.mesh.quaternion.slerp(t.rotation.fromArray(p.pose, 3).normalize(), blend);
+      tracks[slot].draw(now, t.pos, t.mesh.quaternion);
       t.key = p.key;
       t.alive = t.mesh.visible = true;
     });

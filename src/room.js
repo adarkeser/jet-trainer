@@ -1,3 +1,5 @@
+import { Track, TRACK } from './track.js';
+
 // PeerJS handles introductions only. Match traffic goes directly to the host.
 const invite = /^#join=(jt-[a-f0-9]{32})$/.exec(location.hash)?.[1];
 const slots = [0, 1, 2];
@@ -15,24 +17,33 @@ function loadPeer() {
   return library;
 }
 
+// A pose is position (3), rotation (4), jet type, flying, life, time in seconds on that
+// pilot's computer, velocity (3).
+const TIME = 10;
+
 function validPose(p) {
-  return Array.isArray(p) && p.length === 10 &&
-    p.every(n => Number.isFinite(n) && Math.abs(n) < 1000000) &&
+  return Array.isArray(p) && p.length === 14 &&
+    p.every((n, i) => Number.isFinite(n) && (i === TIME || Math.abs(n) < 1000000)) &&
     Math.abs(Math.hypot(...p.slice(3, 7)) - 1) < 0.01;
 }
 
-function send(channel, message) {
-  if (channel?.open && channel.dataChannel.bufferedAmount < 65536) channel.send(message);
+// Positions stop early when older ones are still waiting to leave: a newer one is due soon.
+const POSITIONS = 4096;
+
+function send(channel, message, limit = 65536) {
+  if (channel?.open && channel.dataChannel.bufferedAmount < limit) channel.send(message);
 }
 
 export class Room {
   id = null;
   pilots = [];
+  tracks = []; // recent movement of the other pilots, by slot
   channels = new Map();
   status = '';
   joining = invite;
   life = 0;
   serial = 0;
+  count = 0; // newest snapshot sent by the host, or received by a guest
 
   constructor(onChange, onLoss) {
     this.onChange = onChange;
@@ -101,6 +112,8 @@ export class Room {
     this.id = null;
     this.busy = false;
     this.pilots = [];
+    this.tracks = [];
+    this.count = 0;
     this.status = status;
     peer?.destroy();
     this.render();
@@ -132,7 +145,7 @@ export class Room {
         if (this.peer === peer) this.close('Connection lost. Start or join again.');
       });
       peer.on('connection', c => {
-        if (host || this.peer !== peer || c.label !== 'jet-v1') return c.close();
+        if (host || this.peer !== peer || c.label !== 'jet-v2') return c.close();
         c.on('error', () => c.close());
         c.on('open', () => {
           const slot = [1, 2].find(i => !this.channels.has(i));
@@ -146,12 +159,14 @@ export class Room {
             if (validPose(msg)) {
               c.lastSeen = performance.now();
               this.pose(slot, msg);
+              this.follow(slot);
+              this.share(slot);
             } else if (Array.isArray(msg) && msg.length === 3) this.hit(slot, ...msg);
           });
           c.on('close', () => {
             if (this.channels.get(slot) !== c) return;
             this.channels.delete(slot);
-            this.pilots[slot] = null;
+            this.pilots[slot] = this.tracks[slot] = null;
             this.render();
           });
         });
@@ -163,7 +178,9 @@ export class Room {
           this.ready(0);
           return;
         }
-        const c = peer.connect(host, { label: 'jet-v1', reliable: true, serialization: 'json' });
+        // reliable: false lets a newer message pass a lost one. Nothing is dropped, so hits
+        // still arrive, only not always in order.
+        const c = peer.connect(host, { label: 'jet-v2', reliable: false, serialization: 'json' });
         this.channels.set(0, c);
         const lost = () => {
           if (this.peer === peer) this.close(this.active ? 'Host left or connection lost.' : 'Room full or unavailable.');
@@ -171,7 +188,7 @@ export class Room {
         c.on('error', lost);
         c.on('close', lost);
         c.on('data', msg => {
-          if (this.peer !== peer || ![1, 2].includes(msg?.id) || !Array.isArray(msg.players) ||
+          if (this.peer !== peer || ![1, 2].includes(msg?.id) || !Number.isInteger(msg.n) || !Array.isArray(msg.players) ||
               msg.players.length !== 3 || !msg.players[msg.id] || !msg.players[0] ||
               !slots.every(i => {
                 const p = msg.players[i];
@@ -179,10 +196,13 @@ export class Room {
                   Number.isInteger(p.key) && (p.pose === null || validPose(p.pose)));
               })) return;
           c.lastSeen = performance.now();
+          if (msg.n <= this.count) return; // a newer one is already here
+          this.count = msg.n;
           const count = this.pilots.filter(Boolean).length;
           this.pilots = msg.players;
           if (!this.active) this.ready(msg.id);
           else if (count !== this.pilots.filter(Boolean).length) this.render();
+          slots.forEach(i => this.follow(i));
           this.checkLoss();
         });
       });
@@ -201,17 +221,41 @@ export class Room {
       for (const channel of this.channels.values()) {
         if (performance.now() - channel.lastSeen > 20000) channel.close();
       }
-      if (!this.active || !this.local) return;
-      if (id) send(this.channels.get(0), this.local);
-      else {
-        this.pose(0, this.local);
-        for (const [slot, c] of this.channels) send(c, { id: slot, players: this.pilots });
-      }
-    }, 50);
+      this.report();
+    }, TRACK.interval * 1000);
+  }
+
+  // Sends our own jet.
+  report() {
+    if (!this.active || !this.local) return;
+    if (this.id) return send(this.channels.get(0), this.local, POSITIONS);
+    this.pose(0, this.local);
+    this.share(0);
+  }
+
+  // The host passes a guest's update on as soon as it arrives. A timer here would make the
+  // gaps uneven, and browsers slow timers to once a second in a hidden tab.
+  share(from) {
+    this.count++;
+    for (const [slot, c] of this.channels) {
+      if (slot !== from) send(c, { n: this.count, id: slot, players: this.pilots }, POSITIONS);
+    }
+  }
+
+  // Adds the newest position to the movement we draw. A new life starts from nothing, so a
+  // respawn never slides across the map.
+  follow(slot) {
+    const p = this.pilots[slot];
+    if (slot === this.id || !p?.pose?.[8]) this.tracks[slot] = null;
+    else {
+      if (this.tracks[slot]?.key !== p.key) this.tracks[slot] = new Track(p.key);
+      this.tracks[slot].add(p.pose, performance.now() / 1000);
+    }
   }
 
   pose(id, pose) {
     const p = this.pilots[id];
+    if (p.pose && pose[TIME] <= p.pose[TIME]) return;
     if (pose[9] !== p.pose?.[9]) {
       p.hp = 100;
       p.key = ++this.serial;

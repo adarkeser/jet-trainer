@@ -18,7 +18,7 @@ Open http://127.0.0.1:8137. ES modules do not load from `file://`, so a server i
 
 1. Choose **Host game**, then **Copy invite link**. Send it to one or two friends.
 2. Friends open the link and choose **Join game**. Everyone picks a jet and clicks **Start flying**.
-3. Esc hides your jet while the menu is open. The match keeps running. Closing the host tab ends the game.
+3. Esc hides your jet while the menu is open, and so does switching to another tab. The match keeps running. Closing the host tab ends the game.
 
 The host is P1. Each pilot gets one point for downing another player. Respawning keeps your score. Leaving clears it. Training targets only appear in solo play.
 
@@ -34,7 +34,7 @@ Above 700 km/h, brake and pull up hard without Shift for a Cobra. The attack jet
 
 ## Files
 
-- `src/room.js` handles invites, connections, health and scores. `src/players.js` draws remote jets and smooths their movement.
+- `src/room.js` handles invites, connections, health and scores. `src/players.js` draws remote jets. `src/track.js` keeps their movement smooth on an uneven network, with its numbers in `TRACK` at the top.
 
 - `src/flight.js`: arcade flight model. Every feel number is in `TUNING` at the top (speeds, best turn band, turn rates, ceiling); `JET_TYPES` holds the attack jet's slower, heavier overrides. They are guesses, not measured from BF6.
 - `src/controls.js`: key bindings, mouse handling, the three presets. Settings save to localStorage.

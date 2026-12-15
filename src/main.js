@@ -365,6 +365,20 @@ const room = new Room(() => {
 });
 const players = new Players(scene, room, jet);
 
+// What the other pilots get about our jet. room.js lists the fields. A hidden tab stops
+// flying, so others must not see the jet hang in the air.
+function shareFlight(time) {
+  _v.copy(fm.velDir).multiplyScalar(fm.speed);
+  room.local = [...fm.position.toArray(), ...fm.quaternion.toArray(), Number(isAttack()),
+    Number(!state.paused && !state.crashed && !document.hidden), room.life, time, ..._v.toArray()]
+    .map((n) => +n.toFixed(4));
+}
+document.addEventListener('visibilitychange', () => {
+  if (!room.active) return;
+  shareFlight(performance.now() / 1000);
+  room.report();
+});
+
 const menu = createMenu(document.getElementById('menu'), controls, {
   room,
   onFly: () => requestFly(false),
@@ -544,12 +558,10 @@ function frame() {
   }
   if (state.paused) menu.padNav(performance.now(), dt);
   if (!state.paused && rawDt < 0.25) adaptResolution(rawDt);
-  players.update(dt);
+  const now = clock.oldTime / 1000; // when this frame's dt was measured
+  players.update(dt, now);
   if (!state.paused) step(dt);
-  if (room.active) {
-    room.local = [...fm.position.toArray(), ...fm.quaternion.toArray(), Number(isAttack()),
-      Number(!state.paused && !state.crashed), room.life];
-  }
+  if (room.active) shareFlight(now);
   updateDualSense();
   placeCamera(dt);
   world.update(camera, fm.position);
