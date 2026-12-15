@@ -39,7 +39,7 @@ Above 700 km/h, brake and pull up hard without Shift for a Cobra. The attack jet
 - `src/flight.js`: arcade flight model. Every feel number is in `TUNING` at the top (speeds, best turn band, turn rates, ceiling); `JET_TYPES` holds the attack jet's slower, heavier overrides. They are guesses, not measured from BF6.
 - `src/controls.js`: key bindings, mouse handling, the three presets. Settings save to localStorage.
 - `src/menu.js`: pause menu (Esc). Rebinding, sensitivity, preset choice.
-- `src/hud.js`: canvas HUD, including the gun ring that fills with heat, the live input monitor at the bottom and a pin over each place that shows only from more than 1 km away (`PLACE_NEAR`).
+- `src/hud.js`: canvas HUD, drawn on the cockpit glass in first person, including the gun sight that fills with heat, the live input monitor at the bottom and a pin over each place that shows only from more than 1 km away (`PLACE_NEAR`).
 - `src/radar.js`: the round radar. It turns with the view and shows aircraft within 3 km and the way they fly. Other pilots farther away stay at its edge. Range and sweep are in `RADAR` at the top.
 - `src/world.js`: island terrain with a per-pixel ground shader (fields, forest floor, rock, snow, beaches), mountain shadows and valley darkening baked at load, height haze that replaces three's fog, sky, soft billboard clouds, rippled water, trees, town. The look's defaults are `DEFAULT_LOOK`.
 - `src/places.js`: the places on the island (town, airfield, military base, industrial area, four villages, radar station): where they go, the leveled ground under them, their buildings and collision boxes.
