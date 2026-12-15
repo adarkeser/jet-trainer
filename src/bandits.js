@@ -17,17 +17,22 @@ export const BANDITS = {
   health: 100,
   radius: 6, // hitbox, m
   respawn: 9, // s
-  turn: 0.81, // their pitch rate, as a share of our fighter's
-  reaction: 0.48, // s, how late they see what we do
-  think: 0.46, // s between decisions
-  wary: 14, // dodges when our nose is within this many degrees of it, closer than 1600 m
   ahead: 2.4, // s they look ahead
   tail: 4, // s one stays behind us. Then it flies past and gives us a turn
   calm: 20, // s before it comes after us again
 };
+// How good they are, picked in the menu.
+// turn: their pitch rate, as a share of our fighter's. reaction: s, how late they see what we
+// do. think: s between decisions. wary: they dodge when our nose is within this many degrees,
+// closer than 1600 m. scared: s they keep dodging after a hit. tricks: drifts, rolls, Cobras.
+export const LEVELS = {
+  easy: { turn: 0.6, reaction: 0.8, think: 0.75, wary: 8, scared: 2, tricks: false },
+  medium: { turn: 0.71, reaction: 0.62, think: 0.6, wary: 11, scared: 3.5, tricks: true },
+  hard: { turn: 0.81, reaction: 0.48, think: 0.46, wary: 14, scared: 5, tricks: true },
+};
 const STEP = 0.12; // s per step while looking ahead
 const STEPS = Math.round(BANDITS.ahead / STEP);
-const TUNING = { ...FIGHTER_TUNING, pitchRate: FIGHTER_TUNING.pitchRate * BANDITS.turn };
+const TUNING = { ...FIGHTER_TUNING }; // shared by all of them, set by setLevel
 const DEG = Math.PI / 180;
 
 const _a = new THREE.Vector3();
@@ -101,7 +106,7 @@ class Bandit {
     this.mode = 'patrol';
     this.tail = this.calm = this.scared = 0;
     this.health = BANDITS.health;
-    this.wait = r() * BANDITS.think;
+    this.wait = r() * this.home.level.think;
     this.move = STEER[1];
     this.target.health = BANDITS.health;
     this.target.alive = true;
@@ -140,8 +145,10 @@ class Bandit {
       // Look at the ground halfway through the step too, or a sharp ridge slips between steps.
       const half = fm.speed * STEP * 0.5;
       const height = p.y - Math.max(world.groundHeight(p.x, p.z), world.groundHeight(p.x - fm.velDir.x * half, p.z - fm.velDir.z * half), 0);
-      if (height < 30 || (height < 160 && world.insideBuilding(p, 14))) return 1e4 - i * 100;
+      if (height < 8 || (height < 160 && world.insideBuilding(p, 14))) return 1e4 - i * 100;
       cost += fight ? 6 * Math.exp(-height / 50) : 9 * Math.exp(-height / 60);
+      // Very low is bad but not hopeless, or it would give up and brake instead of climbing out.
+      if (height < 50) cost += 50 - height;
       if (p.y > 1500) cost += (p.y - 1500) / 40;
       const out = Math.max(Math.abs(p.x), Math.abs(p.z)) - (WORLD.bound - 500);
       if (out > 0) cost += out / 60;
@@ -173,6 +180,11 @@ class Bandit {
     const left = fm.position.y - Math.max(world.groundHeight(fm.position.x + fm.velDir.x * fm.speed * 1.5, fm.position.z + fm.velDir.z * fm.speed * 1.5), 0);
     const later = left + fm.velDir.y * fm.speed * 1.5;
     if (later < 60) cost += (60 - later) / 4;
+    // Height this jet needs to pull out of the dive it is in. Slow turners need a lot.
+    const level = Math.sqrt(Math.max(0, 1 - fm.velDir.y ** 2));
+    const need = fm.velDir.y < 0 ? 60 + 1.3 * (1 - level) * fm.speed / (TUNING.pitchRate * DEG) : 0;
+    const under = fm.position.y - Math.max(world.groundHeight(fm.position.x, fm.position.z), 0);
+    if (under < need) cost += (need - under) / 3;
     if (!fight) {
       _a.copy(this.way).sub(fm.position).normalize();
       cost += 14 * (1 - fm.velDir.dot(_a)) + (move.steer ? 0 : 6) + Math.abs(move.power - (this.calm > 0 ? 2 : 1)) * 2; // overtake on the burner
@@ -182,7 +194,17 @@ class Bandit {
 
   // Steer moves go to the patrol point, or just behind the player.
   aimPoint(foe, fm) {
-    if (!foe) return this.point.copy(this.way);
+    if (!foe) {
+      // Turn level toward the next point, at most 60 degrees at a time. Aiming straight at a
+      // point behind would flip the jet over and dive.
+      _a.copy(this.way).sub(fm.position);
+      const flat = Math.hypot(_a.x, _a.z) || 1;
+      const now = Math.atan2(fm.velDir.x, -fm.velDir.z);
+      const off = Math.atan2(_a.x, -_a.z) - now;
+      const turn = now + clamp(Math.atan2(Math.sin(off), Math.cos(off)), -60 * DEG, 60 * DEG);
+      this.point.set(Math.sin(turn), clamp(_a.y / flat, -0.3, 0.4), -Math.cos(turn));
+      return this.point.multiplyScalar(1000).add(fm.position);
+    }
     const d = fm.position.distanceTo(foe.pos);
     return this.point.copy(foe.pos).addScaledVector(foe.dir, d > 1200 ? foe.speed * 0.8 : -Math.min(260, d * 0.5));
   }
@@ -204,6 +226,7 @@ class Bandit {
 
   think(seen, engaged) {
     const { fm } = this;
+    const { level } = this.home;
     this.mode = 'patrol';
     if (seen) {
       _b.copy(fm.position).sub(seen.pos);
@@ -214,22 +237,24 @@ class Bandit {
       this.health = this.target.health;
       if (hurt) {
         this.calm = 0;
-        this.scared = 5;
+        this.scared = level.scared;
       }
       if (d < 2300 && this.scared > 0) this.mode = 'evade';
-      else if (d < 1600 && off < (this.calm > 0 ? 9 : BANDITS.wary) * DEG) this.mode = 'evade';
+      else if (d < 1600 && off < (this.calm > 0 ? Math.min(9, level.wary) : level.wary) * DEG) this.mode = 'evade';
       else if (engaged) this.mode = 'hunt';
-      if (this.mode === 'hunt' && off > 110 * DEG && d < 800) this.tail += BANDITS.think;
+      if (this.mode === 'hunt' && off > 110 * DEG && d < 800) this.tail += level.think;
       if (this.tail > BANDITS.tail) this.passBy(seen);
       this.range = d;
     }
     if (this.mode === 'patrol' && fm.position.distanceTo(this.way) < 600) this.nextWay(seen);
-    const moves = this.mode === 'evade' && this.range < 800 ? [...STEER, ...TURNS, ...TRICKS] : [...STEER, ...TURNS];
+    const moves = level.tricks && this.mode === 'evade' && this.range < 800 ? [...STEER, ...TURNS, ...TRICKS] : [...STEER, ...TURNS];
     // A small bonus for going on as before, so it commits to a move instead of twitching.
-    let best = this.score(this.move, seen);
-    best -= Math.abs(best) * 0.08 + 0.4;
+    // No braking when slow already: below the best turning speed a jet can hardly pull up.
+    const slow = fm.kmh < (this.mode === 'patrol' ? 700 : 500);
+    let best = slow && this.move.power < 0 ? Infinity : this.score(this.move, seen);
+    if (best < Infinity) best -= Math.abs(best) * 0.08 + 0.4;
     for (const move of moves) {
-      if (move === this.move || (move.cobra && fm.kmh < FIGHTER_TUNING.cobraStart)) continue;
+      if (move === this.move || (slow && move.power < 0) || (move.cobra && fm.kmh < FIGHTER_TUNING.cobraStart)) continue;
       const cost = this.score(move, seen);
       if (cost < best) {
         best = cost;
@@ -244,9 +269,9 @@ class Bandit {
     this.calm -= dt;
     this.scared -= dt;
     if (this.wait <= 0) {
-      const { world } = this.home;
+      const { world, level } = this.home;
       const low = fm.position.y - Math.max(world.groundHeight(fm.position.x, fm.position.z), 0) < 160;
-      this.wait = (low ? 0.4 : 1) * BANDITS.think * (0.8 + Math.random() * 0.4); // low down, think faster
+      this.wait = (low ? Math.min(1, 0.18 / level.think) : 1) * level.think * (0.8 + Math.random() * 0.4); // low down, think faster
       this.think(seen, engaged);
     }
     if (this.move.steer) this.aimPoint(this.mode === 'patrol' ? null : seen, fm);
@@ -260,9 +285,10 @@ class Bandit {
 }
 
 export class Bandits {
-  constructor(scene, world, targets, jet) {
+  constructor(scene, world, targets, jet, level) {
     this.world = world;
     this.targets = targets;
+    this.setLevel(level);
     this.ghost = new FlightModel(TUNING); // flies the what-ifs
     this.stick = { pitch: 0, roll: 0, yaw: 0, throttle: 0, boost: false };
     this.path = Array.from({ length: STEPS }, () => ({ pos: new THREE.Vector3(), dir: new THREE.Vector3(), speed: 0 }));
@@ -275,6 +301,11 @@ export class Bandits {
     }
   }
 
+  setLevel(name) {
+    this.level = LEVELS[name] || LEVELS.medium;
+    TUNING.pitchRate = FIGHTER_TUNING.pitchRate * this.level.turn;
+  }
+
   // Where the player was a moment ago, and where that turn leads over the next seconds.
   watch(dt, player) {
     const { history } = this;
@@ -284,8 +315,8 @@ export class Bandits {
       return null;
     }
     history.push({ age: 0, pos: player.position.clone(), dir: player.fwd.clone(), speed: player.speed });
-    while (history.length > 2 && history[1].age >= BANDITS.reaction + 0.15) history.shift();
-    const seen = history.findLast((h) => h.age >= BANDITS.reaction) || history[0];
+    while (history.length > 2 && history[1].age >= this.level.reaction + 0.15) history.shift();
+    const seen = history.findLast((h) => h.age >= this.level.reaction) || history[0];
     const before = history[0];
     const gap = before.age - seen.age;
     const turn = _a.crossVectors(before.dir, seen.dir);

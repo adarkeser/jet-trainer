@@ -47,7 +47,7 @@ function keyOf(el) {
   return attrs.map((a) => (a.value ? `[${a.name}="${CSS.escape(a.value)}"]` : `[${a.name}]`)).join('');
 }
 
-export function createMenu(root, controls, { room, onFly, onPadFly, onQuality, onJetType, onUnits }) {
+export function createMenu(root, controls, { room, onFly, onPadFly, onQuality, onJetType, onUnits, onEnemies }) {
   let waiting = null; // { action, slot } while rebinding
   let message = '';
   let leaveTimer = 0;
@@ -257,6 +257,7 @@ export function createMenu(root, controls, { room, onFly, onPadFly, onQuality, o
               <h2>Graphics and sound</h2>
               ${line('Graphics', [['performance', 'Performance'], ['high', 'High']].map(([v, label]) => `<button class="pick" data-quality="${v}" aria-pressed="${c.quality === v}">${label}</button>`).join(''))}
               ${line('Ground units', [['few', 'Few'], ['many', 'Many']].map(([v, label]) => `<button class="pick" data-units="${v}" aria-pressed="${c.units === v}">${label}</button>`).join(''))}
+              ${line('Enemy jets', [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']].map(([v, label]) => `<button class="pick" data-enemies="${v}" aria-pressed="${c.enemies === v}">${label}</button>`).join(''))}
               ${checkbox('sound', 'Sound', c.sound)}
               ${canFullscreen ? checkbox('fullscreen', 'Full screen', isFullscreen()) : ''}
             </li>
@@ -310,6 +311,13 @@ export function createMenu(root, controls, { room, onFly, onPadFly, onQuality, o
       c.units = b.dataset.units;
       controls.save();
       onUnits(c.units);
+      render();
+    }));
+    root.querySelectorAll('[data-enemies]').forEach((b) => b.addEventListener('click', () => {
+      if (c.enemies === b.dataset.enemies) return;
+      c.enemies = b.dataset.enemies;
+      controls.save();
+      onEnemies(c.enemies);
       render();
     }));
     root.querySelector('#fullscreen')?.addEventListener('change', (e) => setFullscreen(e.target.checked));

@@ -201,6 +201,7 @@ function presetConfig(id, base = {}) {
     quality: base.quality === 'performance' || base.quality === 'high' ? base.quality : DEFAULT_QUALITY,
     qualityChosen: base.qualityChosen ?? false, // true once the player picks a mode themselves
     units: base.units === 'few' ? 'few' : 'many', // how many tanks, guns and soldiers hold the places
+    enemies: ['easy', 'medium', 'hard'].includes(base.enemies) ? base.enemies : 'medium', // how good the enemy jets are
     keys,
     pad: padBindings(base.pad),
     padSensPitch: base.padSensPitch ?? 1,

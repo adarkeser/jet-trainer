@@ -39,7 +39,7 @@ const hud = new Hud(document.getElementById('hud'));
 const range = new THREE.Group();
 scene.add(range);
 const targets = new Targets(range, world, controls.config.units);
-const bandits = new Bandits(range, world, targets, jet);
+const bandits = new Bandits(range, world, targets, jet, controls.config.enemies);
 const gun = new Gun(scene, world);
 const bombs = new Bombs(scene, world, targets);
 jet.mountBombs(bombGeometry(), bombMaterial);
@@ -390,6 +390,7 @@ const menu = createMenu(document.getElementById('menu'), controls, {
   onPadFly: () => requestFly(true),
   onQuality: (mode) => graphics.setQuality(mode),
   onUnits: (level) => targets.setUnits(level),
+  onEnemies: (level) => bandits.setLevel(level),
   onJetType: (type) => {
     setJetType(type);
     respawn();
