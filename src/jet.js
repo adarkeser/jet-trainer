@@ -1,6 +1,7 @@
 // Jet model built in code (no downloaded assets), plus afterburner, wingtip trails and the crash effect.
 // Nose is -Z, up is +Y, right is +X. About 18 m long, 13.6–14.8 m span.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { body } from './airframes.js';
 import { dorsalMap, surfaceMap } from './livery.js';
 
@@ -741,6 +742,121 @@ export class Jet {
     this.trails.forEach((t) => (t.material.opacity = 0));
   }
 }
+
+// A copy of a material that keeps its shader changes.
+function copyMaterial(m, tint) {
+  const c = m.clone();
+  c.onBeforeCompile = m.onBeforeCompile;
+  if (Object.hasOwn(m, 'customProgramCacheKey')) c.customProgramCacheKey = m.customProgramCacheKey;
+  if (tint) c.color.multiply(tint);
+  return c;
+}
+
+// The still parts of the fighter, merged by material so an enemy is cheap to draw. Painted
+// parts with markings stay whole, because their markings are placed by position.
+let enemyParts = null;
+function stillParts(model) {
+  if (enemyParts) return enemyParts;
+  const tint = new THREE.Color(ENEMY_TINT);
+  const moving = new Set([...model.stabs, ...model.flames, ...model.glows, model.strobe, model.mist.group]);
+  const inverse = new THREE.Matrix4();
+  model.group.updateWorldMatrix(true, true);
+  inverse.copy(model.group.matrixWorld).invert();
+  const whole = [];
+  const loose = new Map();
+  const visit = (o) => {
+    if (moving.has(o)) return;
+    const m = o.material;
+    // Skip the nose copy made for the cockpit view, and the tiny wingtip lights.
+    if (o.isMesh && !o.layers.isEnabled(COCKPIT_VIEW_LAYER) && !m.isMeshBasicMaterial) {
+      const matrix = new THREE.Matrix4().multiplyMatrices(inverse, o.matrixWorld);
+      if (m.map) whole.push({ geometry: o.geometry, material: m, matrix });
+      else {
+        const key = m === PAINT || m.transparent || m.side === THREE.DoubleSide ? m : DARK;
+        const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(matrix);
+        const { position, normal, uv } = geo.attributes;
+        const clean = new THREE.BufferGeometry();
+        const flip = matrix.determinant() < 0; // the mirrored left side
+        for (const [name, a, size] of [['position', position, 3], ['normal', normal, 3], ['uv', uv, 2]]) {
+          const out = new Float32Array(position.count * size);
+          if (a) {
+            for (let i = 0; i < position.count; i++) {
+              const from = flip ? i - (i % 3) + (2 - (i % 3)) : i;
+              for (let k = 0; k < size; k++) out[i * size + k] = a.getComponent(from, k);
+            }
+          }
+          clean.setAttribute(name, new THREE.BufferAttribute(out, size));
+        }
+        if (!loose.has(key)) loose.set(key, []);
+        loose.get(key).push(clean);
+      }
+    }
+    o.children.forEach(visit);
+  };
+  visit(model.group);
+  const paints = new Map();
+  const paint = (m) => {
+    if (m !== PAINT && !m.map) return m;
+    if (!paints.has(m)) paints.set(m, copyMaterial(m, tint));
+    return paints.get(m);
+  };
+  enemyParts = {
+    paint,
+    list: [
+      ...whole.map((p) => ({ ...p, material: paint(p.material) })),
+      ...[...loose].map(([m, geos]) => ({ geometry: mergeGeometries(geos), material: paint(m), matrix: new THREE.Matrix4() })),
+    ],
+  };
+  return enemyParts;
+}
+
+// An enemy fighter: our model in a warmer paint, with its own burner, vapor and wingtip trails.
+const ENEMY_TINT = '#d8bd95';
+export class EnemyJet {
+  constructor(scene, jet) {
+    const source = jet.models.fighter;
+    const { list, paint } = stillParts(source);
+    this.group = new THREE.Group();
+    for (const { geometry, material, matrix } of list) {
+      const mesh = part(this.group, geometry, material, 0, 0, 0);
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(matrix);
+      mesh.castShadow = mesh.receiveShadow = true;
+    }
+    const stabs = source.stabs.map((s) => {
+      const half = new THREE.Group();
+      half.scale.copy(s.parent.scale);
+      const stab = s.clone(true);
+      stab.traverse((o) => { if (o.isMesh) o.material = paint(o.material); });
+      half.add(stab);
+      this.group.add(half);
+      return stab;
+    });
+    const glows = [];
+    const flames = source.flames.map((f, i) => {
+      const engine = new THREE.Group();
+      engine.position.copy(f.parent.position);
+      engine.scale.copy(f.parent.scale);
+      const glow = source.glows[i].clone();
+      glow.material = glow.material.clone();
+      const flame = f.clone(true);
+      for (const mesh of flame.children) mesh.material = copyMaterial(mesh.material);
+      engine.add(glow, flame);
+      this.group.add(engine);
+      glows.push(glow);
+      return flame;
+    });
+    const strobe = source.strobe.clone();
+    const mist = wingMist(false);
+    for (const sheet of mist.group.children) sheet.layers.set(0); // seen from our cockpit too
+    this.group.add(strobe, mist.group);
+    this.model = { stabs, flames, glows, strobe, mist, tips: source.tips };
+    this.flame = 0.4;
+    this.trails = [new Trail(scene), new Trail(scene)];
+    scene.add(this.group);
+  }
+}
+for (const k of ['sync', 'reset', 'hide']) EnemyJet.prototype[k] = Jet.prototype[k];
 
 export class Explosion {
   constructor(scene) {

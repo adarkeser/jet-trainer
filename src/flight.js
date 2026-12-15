@@ -47,7 +47,7 @@ export const TUNING = {
 
 // The two jets. The fighter uses TUNING as written; the attack jet is slower, heavier and turns
 // wider, and carries bombs.
-const BASE_TUNING = { ...TUNING };
+export const FIGHTER_TUNING = { ...TUNING };
 export const JET_TYPES = {
   fighter: { name: 'Fighter', summary: 'Fast and agile. Machine gun only.', tuning: {} },
   attack: {
@@ -61,7 +61,7 @@ export const JET_TYPES = {
   },
 };
 export function applyJetType(type) {
-  Object.assign(TUNING, BASE_TUNING, (JET_TYPES[type] || JET_TYPES.fighter).tuning);
+  Object.assign(TUNING, FIGHTER_TUNING, (JET_TYPES[type] || JET_TYPES.fighter).tuning);
 }
 
 const X = new THREE.Vector3(1, 0, 0);
@@ -76,19 +76,20 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const smoothstep = (a, b, x) => smooth((x - a) / (b - a));
 
-export function turnEfficiency(kmh) {
-  const T = TUNING;
+export function turnEfficiency(kmh, T = TUNING) {
   if (kmh < T.sweetLowKmh) return 0.3 + 0.7 * smoothstep(T.stallKmh, T.sweetLowKmh, kmh);
   if (kmh > T.sweetHighKmh) return 1 - 0.45 * smoothstep(T.sweetHighKmh, T.maxKmh, kmh);
   return 1;
 }
 
 export class FlightModel {
-  constructor() {
+  // Our jet uses TUNING, which changes with the jet picked in the menu. Enemies bring their own.
+  constructor(tuning = TUNING) {
+    this.tuning = tuning;
     this.position = new THREE.Vector3();
     this.quaternion = new THREE.Quaternion();
     this.velDir = new THREE.Vector3(0, 0, -1);
-    this.speed = TUNING.cruiseKmh * KMH; // m/s
+    this.speed = tuning.cruiseKmh * KMH; // m/s
     this.angVel = new THREE.Vector3(); // x pitch, y yaw, z roll (rad/s)
     this.throttle = 0;
     this.boost = false;
@@ -109,7 +110,7 @@ export class FlightModel {
     this.quaternion.setFromAxisAngle(Y, heading);
     this.updateAxes();
     this.velDir.copy(this.fwd);
-    this.speed = TUNING.cruiseKmh * KMH;
+    this.speed = this.tuning.cruiseKmh * KMH;
     this.angVel.set(0, 0, 0);
     this.throttle = 0;
     this.boost = false;
@@ -118,6 +119,13 @@ export class FlightModel {
     this.brakeStartKmh = 0;
     this.driftWindow = 0;
     this.g = 1;
+  }
+
+  // Take over another jet's exact flying state.
+  copy(o) {
+    for (const k of ['position', 'quaternion', 'velDir', 'angVel', 'fwd', 'up', 'right']) this[k].copy(o[k]);
+    for (const k of ['speed', 'throttle', 'boost', 'maneuver', 'drift', 'brakeStartKmh', 'driftWindow', 'lift', 'turnEff', 'g']) this[k] = o[k];
+    return this;
   }
 
   updateAxes() {
@@ -131,9 +139,9 @@ export class FlightModel {
   }
 
   update(dt, input) {
-    const T = TUNING;
+    const T = this.tuning;
     const kmh = this.kmh;
-    this.turnEff = turnEfficiency(kmh);
+    this.turnEff = turnEfficiency(kmh, T);
     this.lift = smoothstep(T.stallKmh * 0.75, T.stallKmh * 1.15, kmh);
     const eff = this.turnEff;
 

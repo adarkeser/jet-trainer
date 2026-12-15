@@ -40,13 +40,14 @@ Above 700 km/h, brake and pull up hard without Shift for a Cobra. The attack jet
 - `src/controls.js`: key bindings, mouse handling, the three presets. Settings save to localStorage.
 - `src/menu.js`: pause menu (Esc). Rebinding, sensitivity, preset choice.
 - `src/hud.js`: canvas HUD, drawn on the cockpit glass in first person, including the gun sight that fills with heat, the live input monitor at the bottom and a pin over each place that shows only from more than 1 km away (`PLACE_NEAR`).
-- `src/radar.js`: the round radar. It turns with the view and shows aircraft within 3 km and the way they fly. Other pilots farther away stay at its edge. Range and sweep are in `RADAR` at the top.
+- `src/radar.js`: the round radar. It turns with the view and shows enemy jets and other pilots within 3 km, and the way they fly. Farther away they stay at its edge. Drones are not on it. Range and sweep are in `RADAR` at the top.
 - `src/world.js`: island terrain with a per-pixel ground shader (fields, forest floor, rock, snow, beaches), mountain shadows and valley darkening baked at load, height haze that replaces three's fog, sky, soft billboard clouds, rippled water, trees, town. The look's defaults are `DEFAULT_LOOK`.
 - `src/places.js`: the places on the island (town, airfield, military base, industrial area, four villages, radar station): where they go, the leveled ground under them, their buildings and collision boxes.
 - `src/jet.js`: jet model built in code (lofted fuselage, airfoil wings, camo shader), afterburner, wingtip vapor, crash effect.
 - `src/weapons.js`: nose cannon. Rate, damage, bullet speed and overheat are in `GUN` at the top.
 - `src/bombs.js`: the attack jet's unguided bombs, blast damage and the impact prediction the HUD shows. Numbers are in `BOMBS` at the top.
 - `src/targets.js`: orange drones flying circles and weaves, and a garrison at every place: tanks (some driving), AA guns that track the jet, field guns and soldiers. Counts per place are in `GARRISON` at the top, one set for each menu setting (Ground units: Few or Many). Ground units beyond 1.5 km (`SEE`) are not drawn, and every part type draws as one instanced batch, so unit counts barely cost draw calls. All respawn after a kill.
+- `src/bandits.js`: the enemy jets in solo play. They fly with our flight model and never shoot. About twice a second each one tries a couple of dozen stick moves in a short simulation and flies the best. How many there are, how well they turn and how often they come after you are in `BANDITS` at the top.
 - `src/audio.js`: procedural gun, hit, explosion and engine sounds (no audio files).
 - `src/graphics.js`: rendering and the Performance and High modes (bloom, shadow quality, tree and cloud counts, resolution cap).
 - `src/tuner.js`: look tuner, shown only with `?tune` in the address. Sliders for exposure, sun, sky fill, haze and bloom, with a copy button for the values.

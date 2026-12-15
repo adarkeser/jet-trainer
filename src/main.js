@@ -11,6 +11,7 @@ import { createTuner } from './tuner.js';
 import { Room } from './room.js';
 import { Players } from './players.js';
 import { Targets } from './targets.js';
+import { Bandits } from './bandits.js';
 import { Gun } from './weapons.js';
 import { Sfx } from './audio.js';
 import { Stats } from './stats.js';
@@ -38,6 +39,7 @@ const hud = new Hud(document.getElementById('hud'));
 const range = new THREE.Group();
 scene.add(range);
 const targets = new Targets(range, world, controls.config.units);
+const bandits = new Bandits(range, world, targets, jet);
 const gun = new Gun(scene, world);
 const bombs = new Bombs(scene, world, targets);
 jet.mountBombs(bombGeometry(), bombMaterial);
@@ -56,7 +58,7 @@ const stats = new Stats(renderer);
 const soloScore = { shots: 0, hits: 0, kills: 0 };
 let score = soloScore;
 const fx = { hitAge: 9, killAge: 9, killed: {} };
-const KILL_NAMES = { air: 'drone', tank: 'tank', aa: 'AA gun', cannon: 'field gun', soldier: 'soldier' };
+const KILL_NAMES = { jet: 'enemy jet', air: 'drone', tank: 'tank', aa: 'AA gun', cannon: 'field gun', soldier: 'soldier' };
 // Count what was destroyed. Kills within the 1.6 s the message shows add up, so a bomb run reads
 // as one line ("3 soldiers, 1 tank destroyed").
 function noteKills(kinds) {
@@ -178,7 +180,10 @@ function step(dt) {
     return;
   }
   explosion.update(dt);
-  if (!room.active) targets.update(dt, fm.position);
+  if (!room.active) {
+    targets.update(dt, fm.position);
+    bandits.update(dt, state.crashed ? null : fm);
+  }
   fx.hitAge += dt;
   fx.killAge += dt;
   // Weapons: 1 machine gun, 2 bombs, F switches. Only the attack jet has bombs.

@@ -196,7 +196,7 @@ export class Targets {
     const batches = Object.values(this.batches);
     for (const b of batches) b.count = 0;
     for (const t of this.list) {
-      if (!t.mesh.visible) continue;
+      if (!t.mesh.visible || t.kind === 'jet') continue;
       t.mesh.updateMatrixWorld(true);
       for (const [name, node] of t.mesh.userData.parts) {
         const b = this.batches[name];
@@ -215,10 +215,10 @@ export class Targets {
     }
   }
 
-  // Replace every ground unit with the garrisons for 'many' or 'few'. Drones stay as they are.
+  // Replace every ground unit with the garrisons for 'many' or 'few'. Aircraft stay as they are.
   setUnits(level) {
     const garrison = GARRISON[level] || GARRISON.many;
-    this.list = this.list.filter((t) => t.kind === 'air');
+    this.list = this.list.filter((t) => t.kind === 'air' || t.kind === 'jet');
     // Vehicles first, so the soldiers can group around them.
     const sites = (this.world.sites || []).map((x) => [x, garrison[x.kind] || {}]).concat([[null, garrison.open]]);
     for (const kind of ['tank', 'aa', 'cannon', 'soldier']) {
@@ -360,6 +360,7 @@ export class Targets {
   update(dt, player) {
     for (const ex of this.explosions) ex.update(dt);
     for (const t of this.list) {
+      if (t.kind === 'jet') continue; // bandits.js flies these
       if (!t.alive) {
         t.timer -= dt;
         if (t.timer <= 0) this.spawn(t);

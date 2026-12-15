@@ -130,22 +130,20 @@ export class Radar {
     }
     ctx.stroke();
 
-    // Other aircraft, pointing the way they fly. Pilots out of range wait at the edge, dimmed,
-    // so you always know which way to go. Drones out of range are left out.
+    // Enemy jets and other pilots, pointing the way they fly. Out of range they wait at the
+    // edge, dimmed, so you always know which way to go. Drones are left out.
     const icon = R / 110;
     const cos = Math.cos(this.heading);
     const sin = Math.sin(this.heading);
     for (const t of targetList) {
-      if (!t.alive || t.kind !== 'air') continue;
+      if (!t.alive || (t.kind !== 'jet' && t.slot == null)) continue;
       const dx = t.pos.x - me.x;
       const dz = t.pos.z - me.z;
       const far = Math.hypot(dx, dz) / RADAR.range;
-      const pilot = t.slot != null;
-      if (far > 1 && !pilot) continue;
       const k = R / RADAR.range / Math.max(1, far);
       _f.set(0, 0, -1).applyQuaternion(t.mesh.quaternion);
       ctx.globalAlpha = far > 1 ? 0.75 : 1;
-      this.jet(ctx, (dx * cos + dz * sin) * k, (dz * cos - dx * sin) * k, headingOf(_f) - this.heading, icon * (pilot ? 1 : 0.7), OTHER);
+      this.jet(ctx, (dx * cos + dz * sin) * k, (dz * cos - dx * sin) * k, headingOf(_f) - this.heading, icon, OTHER);
     }
     ctx.globalAlpha = 1;
     this.jet(ctx, 0, 0, headingOf(fm.fwd) - this.heading, icon * 0.9, OWN);

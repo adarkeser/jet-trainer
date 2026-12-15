@@ -16,6 +16,7 @@ const DANGER = '#ff5d4d';
 const FONT = "'B612', system-ui, sans-serif"; // Airbus's cockpit display typeface
 const DEG = Math.PI / 180;
 const PLACE_NAMES = { town: 'Town', airfield: 'Airfield', base: 'Base', industrial: 'Industrial', village: 'Village', radar: 'Radar' };
+const DRONE_NEAR = 500; // m, drones get a marker only this close
 const PLACE_NEAR = 1000; // place pins hide once you are this close to the place's edge
 const UP = new THREE.Vector3(0, 1, 0);
 const GUN_DOTS = 14;
@@ -407,16 +408,21 @@ export class Hud {
     const { ctx } = this;
     const cam = s.camera;
     // Edge arrows only for the nearest few targets, or a full island of them rings the screen.
-    const arrows = new Set(s.targetList.filter((t) => t.alive && t.kind !== 'soldier')
+    // Enemy jets within 3 km always get one.
+    const farDrone = (t) => t.kind === 'air' && t.slot == null && t.pos.distanceTo(s.fm.position) > DRONE_NEAR;
+    const arrows = new Set(s.targetList.filter((t) => t.alive && t.kind !== 'soldier' && !farDrone(t))
       .sort((a, b) => a.pos.distanceToSquared(s.fm.position) - b.pos.distanceToSquared(s.fm.position)).slice(0, 6));
     for (const t of s.targetList) {
-      if (!t.alive) continue;
+      if (t.alive && t.kind === 'jet' && t.pos.distanceTo(s.fm.position) < 3000) arrows.add(t);
+    }
+    for (const t of s.targetList) {
+      if (!t.alive || farDrone(t)) continue;
       const dist = t.pos.distanceTo(s.fm.position);
       const soldier = t.kind === 'soldier';
-      // Only nearby soldiers and drones get markers, and vehicles within drawing range,
+      // Only nearby soldiers and pilots get markers, and vehicles within drawing range,
       // so the screen stays readable.
       if ((soldier || t.kind === 'air') && dist > 2000 && !arrows.has(t)) continue;
-      if (dist > SEE && !arrows.has(t)) continue;
+      if (dist > SEE && !arrows.has(t) && t.kind !== 'jet') continue;
       const p = this.project(cam, t.pos);
       const onScreen = p && p[0] > 20 && p[0] < this.w - 20 && p[1] > 20 && p[1] < this.h - 20;
       ctx.save();
@@ -425,15 +431,18 @@ export class Hud {
       if (onScreen) {
         const [x, y] = p;
         const yy = y - 16;
-        ctx.beginPath();
-        if (t.kind === 'air') {
-          ctx.moveTo(x, yy - 6); ctx.lineTo(x + 6, yy); ctx.lineTo(x, yy + 6); ctx.lineTo(x - 6, yy);
-        } else {
-          const r = soldier ? 2.5 : 4.5; // ground targets get a square, soldiers a small one
-          ctx.rect(x - r, yy - r, r * 2, r * 2);
+        if (t.kind === 'jet') this.radar.jet(ctx, x, yy, 0, 0.95, DANGER);
+        else {
+          ctx.beginPath();
+          if (t.kind === 'air') {
+            ctx.moveTo(x, yy - 6); ctx.lineTo(x + 6, yy); ctx.lineTo(x, yy + 6); ctx.lineTo(x - 6, yy);
+          } else {
+            const r = soldier ? 2.5 : 4.5; // ground targets get a square, soldiers a small one
+            ctx.rect(x - r, yy - r, r * 2, r * 2);
+          }
+          ctx.closePath();
+          ctx.fill();
         }
-        ctx.closePath();
-        ctx.fill();
         if (!soldier) this.text((t.name ? t.name + '  ' : '') + Math.round(dist) + ' m', x, yy - 16, { size: 12, align: 'center', color: DANGER });
       } else if (arrows.has(t)) {
         _v.copy(t.pos).applyMatrix4(cam.matrixWorldInverse);
