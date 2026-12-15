@@ -1,6 +1,8 @@
 // Input: key bindings, mouse handling and the control presets.
 import { DualSenseHID } from './dualsense.js';
 
+export const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+
 // v2: BF6 layout (Shift afterburner, C camera). Older saves are ignored so nobody keeps clashing keys.
 const STORAGE_KEY = 'jet-trainer.controls.v2';
 
@@ -51,6 +53,19 @@ const COMMUNITY_KEYS = {
   yawRight: ['KeyE', null],
 };
 
+// Adar's own keys, the default since 2026-12-15. Mouse 5 and Mouse 4 are the side buttons.
+const MOUSE_YAW_KEYS = {
+  throttleUp: ['ControlLeft', null],
+  throttleDown: ['Space', null],
+  pitchUp: ['KeyS', null],
+  pitchDown: ['KeyW', null],
+  rollLeft: ['KeyA', null],
+  rollRight: ['KeyD', null],
+  yawLeft: ['KeyQ', 'Mouse4'],
+  yawRight: ['KeyE', 'Mouse3'],
+};
+
+const DEFAULT_PRESET = 'mouseYaw';
 export const PRESETS = {
   bf6: {
     name: 'BF6 default',
@@ -68,10 +83,10 @@ export const PRESETS = {
   },
   mouseYaw: {
     name: 'Mouse yaw',
-    summary: 'Mouse yaws and pitches for fine aim. A and D roll. Space pulls up, Ctrl pushes down.',
+    summary: 'Mouse yaws and pitches for fine aim. A and D roll, S and W pitch, Q and E yaw. Left Ctrl throttle, Space air brake, Shift afterburner.',
     mouse: 'stick',
     mouseX: 'yaw',
-    keys: COMMUNITY_KEYS,
+    keys: MOUSE_YAW_KEYS,
   },
   lookTurn: {
     name: 'Look and turn',
@@ -90,8 +105,8 @@ const KEY_NAMES = {
   ControlRight: 'Right Ctrl',
   AltLeft: 'Left Alt',
   AltRight: 'Right Alt',
-  MetaLeft: 'Left Cmd',
-  MetaRight: 'Right Cmd',
+  MetaLeft: IS_MAC ? 'Left Cmd' : 'Left Win',
+  MetaRight: IS_MAC ? 'Right Cmd' : 'Right Win',
   ArrowUp: 'Up arrow',
   ArrowDown: 'Down arrow',
   ArrowLeft: 'Left arrow',
@@ -163,7 +178,7 @@ export function keyLabel(code) {
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // Space fires too, as a second fire key, wherever no other action uses it
-// (in Mouse yaw and Look and turn it is pitch up).
+// (it is the air brake in Mouse yaw and pitch up in Look and turn).
 function addSpaceFire(keys) {
   const used = Object.values(keys).some((k) => k.includes('Space'));
   if (!used && !keys.fire[1]) keys.fire[1] = 'Space';
@@ -179,14 +194,15 @@ function padBindings(saved) {
 }
 
 function presetConfig(id, base = {}) {
-  const p = PRESETS[id] || PRESETS.bf6;
+  if (!PRESETS[id]) id = DEFAULT_PRESET;
+  const p = PRESETS[id];
   const keys = {};
   for (const [action] of ACTIONS) {
     keys[action] = [...(p.keys[action] || SHARED_KEYS[action] || [null, null])];
   }
   addSpaceFire(keys);
   return {
-    preset: PRESETS[id] ? id : 'bf6',
+    preset: id,
     custom: false,
     mouse: p.mouse,
     mouseX: p.mouseX,
@@ -221,24 +237,24 @@ function loadConfig() {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (saved && PRESETS[saved.preset] && saved.keys) {
       const cfg = presetConfig(saved.preset, saved);
-      cfg.custom = !!saved.custom;
+      const usual = JSON.stringify(cfg.keys);
       if (saved.mouseX === 'roll' || saved.mouseX === 'yaw') cfg.mouseX = saved.mouseX;
       for (const [action] of ACTIONS) {
         if (Array.isArray(saved.keys[action])) cfg.keys[action] = [saved.keys[action][0] ?? null, saved.keys[action][1] ?? null];
       }
       if (!saved.spaceFire) addSpaceFire(cfg.keys);
+      // Saved keys win, also when the preset itself has changed since. Then they count as edited.
+      cfg.custom = !!saved.custom || JSON.stringify(cfg.keys) !== usual;
       return cfg;
     }
   } catch { /* storage blocked or bad data: use defaults */ }
-  return presetConfig('bf6');
+  return presetConfig(DEFAULT_PRESET);
 }
 
 // High graphics unless the machine looks small (few cores or a phone).
 const DEFAULT_QUALITY = typeof navigator !== 'undefined' && ((navigator.hardwareConcurrency || 8) <= 4 || /Mobi|Android/i.test(navigator.userAgent))
   ? 'performance'
   : 'high';
-
-const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
 
 // Rescale past the deadzone so the stick still reaches 1.
 function deadzone(v, dz) {
@@ -296,7 +312,7 @@ export class Controls {
     addEventListener('pagehide', () => this.hid.reset());
     const onButton = (e, isDown) => {
       let code = `Mouse${e.button}`;
-      // macOS turns Ctrl+click into a right click. Ctrl is pitch down in some presets,
+      // macOS turns Ctrl+click into a right click. Ctrl is a flight key in some presets,
       // so keep it a left click while flying.
       if (IS_MAC && this.locked && e.button === 2 && (isDown ? e.ctrlKey : this.ctrlClick)) {
         code = 'Mouse0';
@@ -310,6 +326,7 @@ export class Controls {
         return;
       }
       if (!this.locked) return;
+      if (e.button > 2) e.preventDefault(); // the side buttons go back and forward in a browser
       if (isDown) {
         if (!this.down.has(code)) this.pressed.add(code);
         this.down.add(code);
@@ -335,7 +352,8 @@ export class Controls {
       this.capture(e.code);
       return;
     }
-    if (this.locked && BLOCK_DEFAULT.has(e.code)) e.preventDefault();
+    // Ctrl is a flight key, so keep the browser from saving, bookmarking or searching.
+    if (this.locked && (BLOCK_DEFAULT.has(e.code) || e.ctrlKey)) e.preventDefault();
     if (isDown) {
       this.lastDevice = 'kbm';
       if (!e.repeat && !this.down.has(e.code)) this.pressed.add(e.code);
@@ -683,6 +701,27 @@ export class Controls {
   resetPad() {
     this.config.pad = padBindings();
     this.save();
+  }
+
+  // Ctrl+W closes the tab everywhere but on a Mac. Chrome and Edge let a page take that key
+  // over, only in full screen. risk: Ctrl is a flight key here. guard: this browser can help.
+  get ctrlRisk() {
+    return !IS_MAC && Object.values(this.config.keys).some((k) => k.some((c) => c && c.startsWith('Control')));
+  }
+
+  get ctrlGuard() {
+    return this.ctrlRisk && typeof navigator.keyboard?.lock === 'function';
+  }
+
+  // Take over every flight key while flying, so no Ctrl shortcut reaches the browser.
+  lockKeys(on) {
+    if (!on) {
+      navigator.keyboard?.unlock?.();
+      return;
+    }
+    if (!this.ctrlGuard) return;
+    const keys = Object.values(this.config.keys).flat().filter((c) => c && !c.startsWith('Mouse') && c !== 'Escape');
+    navigator.keyboard.lock([...new Set([...keys, 'KeyW'])]).catch(() => {});
   }
 
   save() {

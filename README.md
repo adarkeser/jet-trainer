@@ -28,7 +28,7 @@ Share the link only with trusted friends. Anyone with the link can join an open 
 
 ## Trying a drift
 
-Choose Fighter and fly level at about 600 km/h. Hold Left Shift and yaw for half a second (A/D on BF6 default, Q/E on Mouse yaw). The chase camera follows your travel path as the jet turns sideways. Release yaw and keep Shift down to accelerate out. Above 685 km/h, brake off about 50 km/h first, then release S and immediately press Shift and yaw.
+Choose Fighter and fly level at about 600 km/h. Hold Left Shift and yaw for half a second (A/D on BF6 default, Q/E on Mouse yaw). The chase camera follows your travel path as the jet turns sideways. Release yaw and keep Shift down to accelerate out. Above 685 km/h, brake off about 50 km/h first, then release the brake (S on BF6 default, Space on Mouse yaw) and immediately press Shift and yaw.
 
 Above 700 km/h, brake and pull up hard without Shift for a Cobra. The attack jet gets a smaller sideways slide with brake, burner and yaw. On a controller, hold the burner button while braking, even in toggle mode.
 
@@ -55,11 +55,11 @@ Above 700 km/h, brake and pull up hard without Shift for a Cobra. The attack jet
 
 ## Control presets
 
-All presets share EA's BF6 defaults: W/S throttle, Left Shift afterburner, left mouse fire, right mouse zoom, hold V free look, C camera. Respawn is Enter (R is reload in BF6). Saved settings use `jet-trainer.controls.v2` in localStorage.
+New players start on Mouse yaw. All presets share EA's BF6 defaults for Left Shift afterburner, left mouse fire, right mouse zoom, hold V free look and C camera. W/S is the throttle except on Mouse yaw. Respawn is Enter (R is reload in BF6). Saved settings use `jet-trainer.controls.v2` in localStorage.
 
 - **BF6 default**: mouse pitch and roll, A/D yaw, arrow keys pitch and roll.
-- **Mouse yaw**: mouse pitch and yaw, A/D roll, Space pitch up, Left Ctrl pitch down. On macOS Ctrl+click is a right click, so `controls.js` keeps it as fire while flying.
-- **Look and turn**: BF6's simplified jet controls (added in Season 4). The mouse aims and the jet flies to the aim point.
+- **Mouse yaw** (default): mouse pitch and yaw, A/D roll, S pitch up, W pitch down, Q/E or the side mouse buttons yaw, Left Ctrl throttle up, Space air brake. Ctrl+W closes a browser tab on Windows and Linux, so flying there opens full screen, where Chrome and Edge let the game keep that key. Other browsers ask before closing the tab. On macOS Ctrl+click is a right click, so `controls.js` keeps it as fire while flying.
+- **Look and turn**: BF6's simplified jet controls (added in Season 4). Space pitch up, Left Ctrl pitch down. The mouse aims and the jet flies to the aim point.
 
 ## Controller (DualSense)
 

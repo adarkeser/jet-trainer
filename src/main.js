@@ -5,7 +5,7 @@ import { FlightModel, aimInputs, TUNING, applyJetType } from './flight.js';
 import { Bombs, bombGeometry, bombMaterial, BOMBS } from './bombs.js';
 import { Controls } from './controls.js';
 import { Hud } from './hud.js';
-import { createMenu } from './menu.js';
+import { createMenu, isFullscreen, setFullscreen } from './menu.js';
 import { createGraphics } from './graphics.js';
 import { createTuner } from './tuner.js';
 import { Room } from './room.js';
@@ -401,6 +401,7 @@ const LOCK_FAILED = 'The browser did not lock the mouse. Click Fly again in a se
 function setFlying(mode) {
   state.flyMode = mode;
   controls.locked = mode === 'lock';
+  controls.lockKeys(controls.locked);
   controls.reset();
   state.paused = !mode;
   menu.show(!mode);
@@ -431,6 +432,8 @@ function requestFly(fromPad) {
   } catch {
     fail();
   }
+  // Same click, after the mouse: full screen is what lets the game keep Ctrl+W for itself.
+  if (controls.ctrlGuard && !isFullscreen()) setFullscreen(true);
 }
 
 function stopFlying() {
@@ -487,6 +490,10 @@ addEventListener('gamepaddisconnected', () => {
 });
 
 addEventListener('resize', () => graphics.resize());
+// Where the browser cannot hand over Ctrl+W (see ctrlGuard), make it ask before closing the tab.
+addEventListener('beforeunload', (e) => {
+  if (!state.paused) e.preventDefault();
+});
 
 // Lower the render resolution a step when frames are slow. Raise it again only after a long
 // fast stretch, and never straight after lowering it, so it does not bounce (that looked like flicker).

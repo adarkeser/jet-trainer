@@ -3,7 +3,6 @@ import { ACTIONS, PRESETS, keyLabel, padLabel } from './controls.js';
 import { JET_TYPES } from './flight.js';
 import { DualSenseHID } from './dualsense.js';
 
-const IS_MAC = /Mac/.test(navigator.platform);
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Phones and tablets: no keys and no mouse to lock. A trackpad or mouse on a tablet counts as a computer.
 const TOUCH_ONLY = matchMedia('(hover: none) and (pointer: coarse)').matches || /iPhone|iPod|Android.+Mobile/i.test(navigator.userAgent);
@@ -15,9 +14,9 @@ const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12.8c2.1
 
 const NOTES = { mouseYaw: 'Recommended' };
 
-const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+export const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 const canFullscreen = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
-function setFullscreen(on) {
+export function setFullscreen(on) {
   const el = document.documentElement;
   if (on) (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {});
   else (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
@@ -167,7 +166,9 @@ export function createMenu(root, controls, { room, onFly, onPadFly, onQuality, o
       ? `<p class="hint pad-report">Browser sees: ${controls.padReport().map((r) => `${escape(r.name)} (${r.mapping}, ${r.rumble ? 'vibration' : 'no vibration'})${r.ignored ? ' [not a controller, ignored]' : r.used ? '' : ' [unused]'}`).join('; ')}</p>`
       : '';
     const view = keyView || (gp ? 'pad' : 'keys');
-    const usesCtrl = Object.values(c.keys).some((k) => k.some((code) => code && code.startsWith('Control')));
+    const ctrlNote = !controls.ctrlRisk ? '' : controls.ctrlGuard && canFullscreen
+      ? ' Flying opens full screen, so Ctrl+W cannot close the tab.'
+      : ' In this browser Ctrl+W can close the tab while you fly. Chrome and Edge can stop that.';
 
     // Rebinding redraws the card, so keep its scroll position.
     const oldCard = root.querySelector('.card');
@@ -250,7 +251,7 @@ export function createMenu(root, controls, { room, onFly, onPadFly, onQuality, o
               ${view === 'pad' ? `
                 <p class="hint">Click or choose an input, then press a button or trigger or push a stick. ${menuBtn} cancels, Backspace clears it.</p>
                 <button class="reset" data-pad-reset>Reset controller</button>` : `
-                <p class="hint">Click a key, then press the new key or mouse button. Backspace clears it, Esc cancels.${usesCtrl && !IS_MAC ? ' On Windows, Ctrl can trigger browser shortcuts like Ctrl+W.' : ''}</p>
+                <p class="hint">Click a key, then press the new key or mouse button. Backspace clears it, Esc cancels.${ctrlNote}</p>
                 <button class="reset" data-reset>Reset keys to ${PRESETS[c.preset].name}</button>`}
             </li>
             <li>
