@@ -43,7 +43,8 @@ Above 700 km/h, brake and pull up hard without Shift for a Cobra. The attack jet
 - `src/radar.js`: the round radar. It turns with the view and shows enemy jets and other pilots within 3 km, and the way they fly. Farther away they stay at its edge. Drones are not on it. Range and sweep are in `RADAR` at the top.
 - `src/world.js`: island terrain with a per-pixel ground shader (fields, forest floor, rock, snow, beaches), mountain shadows and valley darkening baked at load, height haze that replaces three's fog, sky, soft billboard clouds, rippled water, trees, town. The look's defaults are `DEFAULT_LOOK`.
 - `src/places.js`: the places on the island (town, airfield, military base, industrial area, four villages, radar station): where they go, the leveled ground under them, their buildings and collision boxes.
-- `src/jet.js`: jet model built in code (lofted fuselage, airfoil wings, camo shader), afterburner, wingtip vapor, crash effect.
+- `src/jet.js`: jet model built in code (lofted fuselage, airfoil wings, camo shader), afterburner, crash effect.
+- `src/vapor.js`: the cloud over the wings in hard pulls and the trails behind the wingtips. It grows with speed and pull and builds up over about a second. All of that is in `VAPOR` at the top.
 - `src/weapons.js`: nose cannon. Rate, damage, bullet speed and overheat are in `GUN` at the top.
 - `src/bombs.js`: the attack jet's unguided bombs, blast damage and the impact prediction the HUD shows. Numbers are in `BOMBS` at the top.
 - `src/targets.js`: orange drones flying circles and weaves, and a garrison at every place: tanks (some driving), AA guns that track the jet, field guns and soldiers. Counts per place are in `GARRISON` at the top, one set for each menu setting (Ground units: Few or Many). Ground units beyond 1.5 km (`SEE`) are not drawn, and every part type draws as one instanced batch, so unit counts barely cost draw calls. All respawn after a kill.

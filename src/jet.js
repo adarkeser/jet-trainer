@@ -1,9 +1,10 @@
-// Jet model built in code (no downloaded assets), plus afterburner, wingtip trails and the crash effect.
+// Jet model built in code (no downloaded assets), plus afterburner and the crash effect. Vapor is in vapor.js.
 // Nose is -Z, up is +Y, right is +X. About 18 m long, 13.6–14.8 m span.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { body } from './airframes.js';
 import { dorsalMap, surfaceMap } from './livery.js';
+import { Trail, WingVapor } from './vapor.js';
 
 export const COCKPIT_LAYER = 1; // pilot, seat, canopy: chase view only
 export const COCKPIT_VIEW_LAYER = 2; // panel, HUD glass, frame: cockpit view only
@@ -268,67 +269,6 @@ function flameMat(color, opacity, boost = 2) {
   });
 }
 
-// Curved sheets follow the swept leading edges. Noise moves aft through
-// the density envelope while load factor controls how much mist forms.
-function wingMist(attack) {
-  const geo = new THREE.PlaneGeometry(1, 1, 20, 16);
-  const { position, uv } = geo.attributes;
-  for (let i = 0; i < position.count; i++) {
-    const u = uv.getX(i), v = uv.getY(i);
-    const x = 1.05 + u * 5.3;
-    const front = attack ? -3.1 + u * 6.5 : -3.8 + u * 4.2;
-    const length = (attack ? 8.9 : 8.5) - u * 5.6;
-    const y = 0.22 + (1 - u) * (0.64 + 0.57 * Math.sin(v * Math.PI)) + 0.13 * v;
-    position.setXYZ(i, x, y, front + length * v);
-  }
-  const material = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    uniforms: { strength: { value: 0 }, time: { value: 0 } },
-    vertexShader: `
-      varying vec2 vUv;
-      #include <common>
-      #include <logdepthbuf_pars_vertex>
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        #include <logdepthbuf_vertex>
-      }`,
-    fragmentShader: `
-      uniform float strength, time;
-      varying vec2 vUv;
-      #include <logdepthbuf_pars_fragment>
-      float hash(vec2 p) {
-        vec3 q = fract(p.xyx * 0.1031);
-        q += dot(q, q.yzx + 33.33);
-        return fract((q.x + q.y) * q.z);
-      }
-      float mist(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        f = f*f*(3.0-2.0*f);
-        return mix(mix(hash(i), hash(i+vec2(1,0)), f.x),
-                   mix(hash(i+vec2(0,1)), hash(i+vec2(1)), f.x), f.y);
-      }
-      void main() {
-        #include <logdepthbuf_fragment>
-        vec2 p = vec2(vUv.x * 8.0, vUv.y * 5.0 - time * 4.5);
-        float n = mist(p) * 0.58 + mist(p*2.4) * 0.28 + mist(p*5.3) * 0.14;
-        vec2 edge = smoothstep(vec2(0), vec2(0.27,0.19), vUv)
-                  * (1.0 - smoothstep(vec2(0.43,0.28),vec2(1),vUv));
-        gl_FragColor = vec4(0.69,0.82,0.94, strength * edge.x * edge.y * smoothstep(0.14,0.84,n));
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
-  material.forceSinglePass = true;
-  const group = new THREE.Group();
-  for (const side of [-1, 1]) {
-    const sheet = part(group, geo, material, 0, 0, 0);
-    sheet.scale.x = side;
-    sheet.layers.set(COCKPIT_LAYER);
-  }
-  return { group, uniforms: material.uniforms };
-}
-
 function buildModel(attack) {
   const g = new THREE.Group();
   const paint = attack ? ATTACK_PAINT : PAINT;
@@ -495,7 +435,8 @@ function buildModel(attack) {
     }
   });
 
-  const mist = wingMist(attack);
+  const mist = new WingVapor(attack ? 'attack' : 'fighter');
+  mist.mesh.layers.set(COCKPIT_LAYER); // our own cloud would only blind us in the cockpit
   g.add(mist.group);
   return { group: g, stabs, flames, glows, strobe, mist };
 }
@@ -596,40 +537,6 @@ function buildCockpit() {
   return { group: g, glass, display: { canvas: screen, texture: screenTex } };
 }
 
-class Trail {
-  constructor(scene, n = 90) {
-    this.n = n;
-    this.positions = new Float32Array(n * 3);
-    const colors = new Float32Array(n * 4);
-    for (let i = 0; i < n; i++) {
-      colors.set([1, 1, 1, Math.pow(1 - i / n, 1.5)], i * 4);
-    }
-    const geo = new THREE.BufferGeometry();
-    this.attr = new THREE.BufferAttribute(this.positions, 3);
-    geo.setAttribute('position', this.attr);
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 4));
-    this.material = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false });
-    this.line = new THREE.Line(geo, this.material);
-    this.line.frustumCulled = false;
-    scene.add(this.line);
-  }
-
-  reset(p) {
-    for (let i = 0; i < this.n; i++) this.positions.set([p.x, p.y, p.z], i * 3);
-    this.attr.needsUpdate = true;
-    this.material.opacity = 0;
-  }
-
-  push(p, opacity) {
-    this.positions.copyWithin(3, 0, (this.n - 1) * 3);
-    this.positions[0] = p.x;
-    this.positions[1] = p.y;
-    this.positions[2] = p.z;
-    this.attr.needsUpdate = true;
-    this.material.opacity += (opacity - this.material.opacity) * 0.15;
-  }
-}
-
 const _p = new THREE.Vector3();
 const tips = (span, y, z) => [-span, span].map(x => new THREE.Vector3(x, y, z));
 
@@ -722,24 +629,23 @@ export class Jet {
     for (const glow of this.model.glows) glow.material.opacity = 0.985 * THREE.MathUtils.smoothstep(this.flame, 0.52, 1);
     this.model.strobe.visible = performance.now() % 1400 < 90;
 
-    const mist = this.model.mist;
-    const load = THREE.MathUtils.smoothstep(fm.g, 1.85, 5.2);
-    mist.group.visible = load > 0.01;
-    mist.uniforms.strength.value = load * 0.96;
-    mist.uniforms.time.value = performance.now() * 0.001;
-    const vapor = THREE.MathUtils.smoothstep(fm.g, 4.5, 8);
-    this.trails.forEach((t, i) => t.push(_p.copy(this.model.tips[i]).applyMatrix4(g.matrixWorld), vapor * 0.8));
+    const now = performance.now() * 0.001;
+    const { mist } = this.model;
+    mist.update(fm, now);
+    this.trails.forEach((t, i) => t.push(_p.copy(this.model.tips[i]).applyMatrix4(g.matrixWorld), mist.amount, now));
   }
 
   reset(fm) {
     this.group.visible = true;
+    this.model.mist.amount = 0;
     this.sync(fm, { pitch: 0, roll: 0 });
     this.trails.forEach((t, i) => t.reset(_p.copy(this.model.tips[i]).applyMatrix4(this.group.matrixWorld)));
   }
 
   hide() {
     this.group.visible = false;
-    this.trails.forEach((t) => (t.material.opacity = 0));
+    this.model.mist.amount = 0;
+    this.trails.forEach((t) => t.hide());
   }
 }
 
@@ -847,8 +753,7 @@ export class EnemyJet {
       return flame;
     });
     const strobe = source.strobe.clone();
-    const mist = wingMist(false);
-    for (const sheet of mist.group.children) sheet.layers.set(0); // seen from our cockpit too
+    const mist = new WingVapor('fighter', 0.6); // seen from our cockpit too
     this.group.add(strobe, mist.group);
     this.model = { stabs, flames, glows, strobe, mist, tips: source.tips };
     this.flame = 0.4;
