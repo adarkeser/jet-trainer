@@ -362,6 +362,10 @@ export class Controls {
   }
 
   padHeld(action) {
+    // Braking cancels a latched burner, but holding both requests vectoring.
+    if (action === 'afterburner' && this.held('throttleDown')) {
+      return this.padDown.has(this.config.pad.afterburner);
+    }
     if (this.config.padToggle && action in this.padLatch) return this.padLatch[action];
     const code = this.config.pad[action];
     return !!code && this.padDown.has(code);
@@ -585,11 +589,14 @@ export class Controls {
     const c = this.config;
     const axis = (pos, neg) => (this.held(pos) ? 1 : 0) - (this.held(neg) ? 1 : 0);
     const keyAxis = (pos, neg) => (this.keyHeld(pos) ? 1 : 0) - (this.keyHeld(neg) ? 1 : 0);
+    const throttle = axis('throttleUp', 'throttleDown');
+    const boost = this.held('afterburner');
     const kr = 1 - Math.exp(-dt * 9);
+    const steer = boost ? 1 - Math.exp(-dt * 35) : kr;
     const ka = this.keyAxes;
     ka.pitch += (keyAxis('pitchUp', 'pitchDown') - ka.pitch) * kr;
     ka.roll += (keyAxis('rollRight', 'rollLeft') - ka.roll) * kr;
-    ka.yaw += (keyAxis('yawRight', 'yawLeft') - ka.yaw) * kr;
+    ka.yaw += (keyAxis('yawRight', 'yawLeft') - ka.yaw) * steer;
 
     const dx = this.mdx;
     const dy = this.mdy;
@@ -612,8 +619,8 @@ export class Controls {
     }
 
     const out = {
-      throttle: axis('throttleUp', 'throttleDown'),
-      boost: this.held('afterburner'),
+      throttle,
+      boost,
       zoom: this.held('zoom'),
       freeLook,
       pitch: clamp(ka.pitch + padPitch, -1, 1),

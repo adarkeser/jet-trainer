@@ -1,0 +1,236 @@
+// PeerJS handles introductions only. Match traffic goes directly to the host.
+const invite = /^#join=(jt-[a-f0-9]{32})$/.exec(location.hash)?.[1];
+const slots = [0, 1, 2];
+let library;
+function loadPeer() {
+  if (!library) library = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
+    script.integrity = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
+    script.crossOrigin = 'anonymous';
+    script.onload = () => resolve(window.Peer);
+    script.onerror = () => { library = null; reject(); };
+    document.head.append(script);
+  });
+  return library;
+}
+
+function validPose(p) {
+  return Array.isArray(p) && p.length === 10 &&
+    p.every(n => Number.isFinite(n) && Math.abs(n) < 1000000) &&
+    Math.abs(Math.hypot(...p.slice(3, 7)) - 1) < 0.01;
+}
+
+function send(channel, message) {
+  if (channel?.open && channel.dataChannel.bufferedAmount < 65536) channel.send(message);
+}
+
+export class Room {
+  id = null;
+  pilots = [];
+  channels = new Map();
+  status = '';
+  joining = invite;
+  life = 0;
+  serial = 0;
+
+  constructor(onChange, onLoss) {
+    this.onChange = onChange;
+    this.onLoss = onLoss;
+  }
+
+  get active() { return this.id !== null; }
+
+  mount(panel) {
+    this.panel = panel;
+    this.render();
+  }
+
+  render() {
+    const panel = this.panel;
+    panel.replaceChildren();
+    const tag = panel.closest('.card').parentElement.querySelector('.tag-main');
+    tag.textContent = this.busy ? 'Connecting…' : this.joining && !this.active ? 'Join game' : 'Start flying';
+    const button = (label, action) => {
+      const b = document.createElement('button');
+      b.className = 'reset';
+      b.textContent = label;
+      b.onclick = action;
+      panel.append(b);
+    };
+    if (!this.busy && !this.active) {
+      if (this.joining) button('Join game', () => this.start(this.joining));
+      else button('Host game', () => this.start());
+    }
+    if (this.id === 0) button('Copy invite link', async (e) => {
+      const b = e.currentTarget;
+      const link = location.origin + location.pathname + '#join=' + this.peer.id;
+      try {
+        await navigator.clipboard.writeText(link);
+        b.textContent = 'Link copied';
+        setTimeout(() => { b.textContent = 'Copy invite link'; }, 2000);
+      } catch { window.prompt('Copy invite link', link); }
+    });
+    if (this.busy || this.active || this.joining) button(this.id === 0 ? 'End game' : this.active ? 'Leave game' : 'Cancel', () => {
+      if (this.joining) history.replaceState(null, '', location.pathname + location.search);
+      this.joining = null;
+      this.close('');
+    });
+    const info = document.createElement('div');
+    info.setAttribute('role', 'status');
+    info.textContent = this.active ? (this.id ? 'Joined' : 'Hosting') + ' · ' +
+      this.pilots.filter(Boolean).length + '/3 pilots · You are P' + (this.id + 1)
+      : this.status || (this.joining ? 'You have an invite. Join before flying.' : 'Play with up to two friends.');
+    panel.append(info);
+    if (!this.busy && !this.active) {
+      const note = document.createElement('small');
+      note.textContent = 'Only play with friends you trust. Direct connections can reveal your IP address.';
+      panel.append(note);
+    }
+  }
+
+  close(status) {
+    const active = this.active;
+    this.attempt = null;
+    clearTimeout(this.timer);
+    clearInterval(this.tick);
+    const peer = this.peer;
+    this.peer = null;
+    this.channels.clear();
+    this.local = null;
+    this.id = null;
+    this.busy = false;
+    this.pilots = [];
+    this.status = status;
+    peer?.destroy();
+    this.render();
+    if (active) this.onChange();
+  }
+
+  async start(host) {
+    this.busy = true;
+    this.status = host ? 'Joining game…' : 'Starting game…';
+    this.render();
+    const attempt = this.attempt = {};
+    const fail = () => {
+      if (this.attempt === attempt) this.close(host ? 'Could not join. Check the link, room capacity or network.' : 'Could not start hosting. Try again.');
+    };
+    this.timer = setTimeout(fail, 20000);
+    try {
+      const Peer = await loadPeer();
+      if (this.attempt !== attempt) return;
+      const id = 'jt-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+      const peer = this.peer = new Peer(id, {
+        secure: true, config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] },
+      });
+      peer.on('error', err => {
+        if (this.peer !== peer) return;
+        if (!this.active) fail();
+        else if (err.type === 'network' || peer.destroyed) this.close('Connection lost. Start a new game.');
+      });
+      peer.on('disconnected', () => {
+        if (this.peer === peer) this.close('Connection lost. Start or join again.');
+      });
+      peer.on('connection', c => {
+        if (host || this.peer !== peer || c.label !== 'jet-v1') return c.close();
+        c.on('error', () => c.close());
+        c.on('open', () => {
+          const slot = [1, 2].find(i => !this.channels.has(i));
+          if (this.peer !== peer || !slot) return c.close();
+          c.lastSeen = performance.now();
+          this.channels.set(slot, c);
+          this.pilots[slot] = this.pilot();
+          this.render();
+          c.on('data', msg => {
+            if (this.channels.get(slot) !== c) return;
+            if (validPose(msg)) {
+              c.lastSeen = performance.now();
+              this.pose(slot, msg);
+            } else if (Array.isArray(msg) && msg.length === 3) this.hit(slot, ...msg);
+          });
+          c.on('close', () => {
+            if (this.channels.get(slot) !== c) return;
+            this.channels.delete(slot);
+            this.pilots[slot] = null;
+            this.render();
+          });
+        });
+      });
+      peer.on('open', () => {
+        if (this.peer !== peer) return;
+        if (!host) {
+          this.pilots = [this.pilot(), null, null];
+          this.ready(0);
+          return;
+        }
+        const c = peer.connect(host, { label: 'jet-v1', reliable: true, serialization: 'json' });
+        this.channels.set(0, c);
+        const lost = () => {
+          if (this.peer === peer) this.close(this.active ? 'Host left or connection lost.' : 'Room full or unavailable.');
+        };
+        c.on('error', lost);
+        c.on('close', lost);
+        c.on('data', msg => {
+          if (this.peer !== peer || ![1, 2].includes(msg?.id) || !Array.isArray(msg.players) ||
+              msg.players.length !== 3 || !msg.players[msg.id] || !msg.players[0] ||
+              !slots.every(i => {
+                const p = msg.players[i];
+                return p === null || (p && Number.isInteger(p.hp) && Number.isInteger(p.score) &&
+                  Number.isInteger(p.key) && (p.pose === null || validPose(p.pose)));
+              })) return;
+          c.lastSeen = performance.now();
+          const count = this.pilots.filter(Boolean).length;
+          this.pilots = msg.players;
+          if (!this.active) this.ready(msg.id);
+          else if (count !== this.pilots.filter(Boolean).length) this.render();
+          this.checkLoss();
+        });
+      });
+    } catch { fail(); }
+  }
+
+  pilot() { return { hp: 100, score: 0, key: ++this.serial, pose: null }; }
+
+  ready(id) {
+    clearTimeout(this.timer);
+    this.id = id;
+    this.busy = false;
+    this.render();
+    this.onChange();
+    this.tick = setInterval(() => {
+      for (const channel of this.channels.values()) {
+        if (performance.now() - channel.lastSeen > 20000) channel.close();
+      }
+      if (!this.active || !this.local) return;
+      if (id) send(this.channels.get(0), this.local);
+      else {
+        this.pose(0, this.local);
+        for (const [slot, c] of this.channels) send(c, { id: slot, players: this.pilots });
+      }
+    }, 50);
+  }
+
+  pose(id, pose) {
+    const p = this.pilots[id];
+    if (pose[9] !== p.pose?.[9]) {
+      p.hp = 100;
+      p.key = ++this.serial;
+    }
+    p.pose = pose;
+  }
+
+  hit(from, to, key, amount) {
+    if (this.id !== 0) return send(this.channels.get(0), [to, key, amount]);
+    if (!slots.includes(to) || from === to || !Number.isFinite(amount) || amount <= 0) return;
+    const p = this.pilots[to];
+    if (!p?.pose?.[8] || p.key !== key || !p.hp || !this.pilots[from]?.pose?.[8]) return;
+    p.hp = Math.max(0, p.hp - Math.ceil(amount));
+    if (!p.hp) this.pilots[from].score++;
+    this.checkLoss();
+  }
+
+  checkLoss() {
+    const me = this.pilots[this.id];
+    if (me.hp === 0 && me.pose?.[9] === this.life) this.onLoss();
+  }
+}

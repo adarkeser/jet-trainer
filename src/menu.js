@@ -47,7 +47,7 @@ function keyOf(el) {
   return attrs.map((a) => (a.value ? `[${a.name}="${CSS.escape(a.value)}"]` : `[${a.name}]`)).join('');
 }
 
-export function createMenu(root, controls, { onFly, onPadFly, onQuality, onJetType, onUnits }) {
+export function createMenu(root, controls, { room, onFly, onPadFly, onQuality, onJetType, onUnits }) {
   let waiting = null; // { action, slot } while rebinding
   let message = '';
   let leaveTimer = 0;
@@ -78,6 +78,11 @@ export function createMenu(root, controls, { onFly, onPadFly, onQuality, onJetTy
   });
 
   function fly() {
+    if (room.busy) return;
+    if (room.joining && !room.active) {
+      room.start(room.joining);
+      return;
+    }
     stopWaiting();
     const tag = root.querySelector('.tag');
     if (tag && !REDUCED_MOTION) tag.classList.add('pulled');
@@ -176,6 +181,7 @@ export function createMenu(root, controls, { onFly, onPadFly, onQuality, onJetTy
           <header>
             <h1>Jet trainer</h1>
           </header>
+          <div class="room"></div>
           <ol class="steps">
             <li>
               <h2>Pick your jet</h2>
@@ -264,6 +270,7 @@ export function createMenu(root, controls, { onFly, onPadFly, onQuality, onJetTy
         ${message ? `<p class="msg" role="alert">${message}</p>` : ''}
       </div>`;
 
+    room.mount(root.querySelector('.room'));
     root.querySelector('.card').scrollTop = scroll;
     if (focused && !root.querySelector('.key.waiting')) root.querySelector(focused)?.focus({ preventScroll: true });
 

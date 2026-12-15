@@ -341,3 +341,14 @@ footer a { color: inherit; text-underline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .board, .tag { transition: none; }
 }
+
+.room {
+  margin-top: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px dotted var(--ink-soft);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+.room .reset { margin: 0 0 5px; font-size: 15px; color: var(--ink); font-weight: 700; }
+.room .reset + .reset { margin-left: 18px; font-weight: 400; }
+.room .reset:focus-visible { outline: 2px solid var(--ink); }

@@ -23,12 +23,26 @@ export const TUNING = {
   pitchRate: 64, // deg/s at best speed
   rollRate: 190,
   yawRate: 30,
-  pitchResponse: 7,
-  rollResponse: 11,
+  pitchResponse: 4.6, // response rates in 1/s, lower means more inertia
+  rollResponse: 6.2,
+  slowRollFraction: 0.32, // fraction of full roll rate at stall speed
+  driftRollLoss: 0.28,
+  vectorPitchResponse: 11,
   yawResponse: 5,
   climbLoss: 0.85, // how much gravity trades speed for height
   turnBleed: 9, // m/s² lost at full pitch
   ceiling: 1700,
+  vectorPitch: 124, // deg/s at full Cobra
+  vectorYaw: 108,
+  driftEntryKmh: 685, // also allow a short brake tap above this speed
+  driftSlowdownKmh: 50,
+  driftWindow: 0.65, // seconds to switch from braking to burner + yaw
+  vectorResponse: 22,
+  driftFollow: 0.14, // how quickly travel turns toward the nose, per second
+  driftDrag: 36, // extra m/s² lost broadside
+  driftRecovery: 0.36, // seconds for grip to return by 63%
+  cobraStart: 700, // km/h, brake + hard pitch up without burner
+  cobraFull: 880,
 };
 
 // The two jets. The fighter uses TUNING as written; the attack jet is slower, heavier and turns
@@ -40,6 +54,7 @@ export const JET_TYPES = {
     name: 'Attack jet',
     summary: 'Slower and heavier, turns wider. Machine gun on 1, bombs on 2.',
     tuning: {
+      vectorPitch: 0, vectorYaw: 45, // throttle splitting only
       cruiseKmh: 520, fastKmh: 715, maxKmh: 900, sweetLowKmh: 425, sweetHighKmh: 595,
       pitchRate: 52, rollRate: 150, yawRate: 26, boostAccel: 43, throttleAccel: 22,
     },
@@ -77,6 +92,10 @@ export class FlightModel {
     this.angVel = new THREE.Vector3(); // x pitch, y yaw, z roll (rad/s)
     this.throttle = 0;
     this.boost = false;
+    this.maneuver = '';
+    this.drift = 0;
+    this.brakeStartKmh = 0;
+    this.driftWindow = 0;
     this.lift = 1;
     this.turnEff = 1;
     this.g = 1;
@@ -94,6 +113,10 @@ export class FlightModel {
     this.angVel.set(0, 0, 0);
     this.throttle = 0;
     this.boost = false;
+    this.maneuver = '';
+    this.drift = 0;
+    this.brakeStartKmh = 0;
+    this.driftWindow = 0;
     this.g = 1;
   }
 
@@ -114,27 +137,67 @@ export class FlightModel {
     this.lift = smoothstep(T.stallKmh * 0.75, T.stallKmh * 1.15, kmh);
     const eff = this.turnEff;
 
-    // Rotation: commands become target rates, actual rates chase them.
+    this.throttle = Math.sign(input.throttle);
+    this.boost = !!input.boost;
+    const braking = this.throttle < 0;
+    const fighter = T.vectorPitch > 0;
+    // Remember a short slowdown so a fast jet needn't brake all the way to cruise.
+    if (braking && !this.boost) {
+      if (!this.brakeStartKmh) this.brakeStartKmh = kmh;
+      if (this.brakeStartKmh - kmh >= T.driftSlowdownKmh) this.driftWindow = T.driftWindow;
+    } else {
+      this.brakeStartKmh = 0;
+      this.driftWindow = Math.max(0, this.driftWindow - dt);
+    }
+    const sliding = this.maneuver === 'Drift';
+    const ready = kmh <= T.driftEntryKmh || this.driftWindow > 0 || sliding;
+    const vector = fighter && !braking && this.boost && ready && Math.abs(input.yaw) > (sliding ? 0.08 : 0.25);
+    if (vector) this.driftWindow = 0;
+    const split = braking && this.boost && !fighter && Math.abs(input.yaw) > 0.05;
+    const cobra = braking && !this.boost && fighter
+      ? smoothstep(T.cobraStart, T.cobraFull, kmh) * smoothstep(0.6, 1, input.pitch) : 0;
+    this.maneuver = vector ? 'Drift' : split ? 'Split' : cobra > 0.1 ? 'Cobra' : '';
+    const gripLoss = vector ? 1 : split ? 0.65 * Math.abs(input.yaw) : cobra;
+    const response = gripLoss > this.drift ? 0.035 : T.driftRecovery;
+    this.drift += (gripLoss - this.drift) * (1 - Math.exp(-dt / response));
+    if (this.drift < 0.0001) this.drift = 0;
+
+    // Use airspeed separately from turn efficiency so fast dives still feel crisp.
+    const airflow = smoothstep(T.stallKmh, T.sweetLowKmh, kmh);
+    const rollAuthority = T.slowRollFraction + (1 - T.slowRollFraction) * airflow;
+    const roll = T.rollRate * rollAuthority * (1 - T.driftRollLoss * this.drift)
+      * (kmh > T.sweetHighKmh ? 0.5 + 0.5 * eff : 1);
+    const pitchRate = T.pitchRate * eff;
+    const pitch = pitchRate + (T.vectorPitch - pitchRate) * cobra;
+    const yaw = vector || split ? T.vectorYaw : T.yawRate * eff;
+    // Only a Cobra changes pitch response.
+    const quick = Math.max(gripLoss, this.drift);
+    const basePitch = T.pitchResponse * (0.65 + 0.35 * airflow);
+    const pitchResponse = basePitch + (T.vectorPitchResponse - basePitch) * cobra;
+    const rollResponse = T.rollResponse * (0.65 + 0.35 * airflow) * (1 - 0.2 * this.drift);
+    const yawResponse = T.yawResponse + (T.vectorResponse - T.yawResponse) * quick;
     const av = this.angVel;
-    av.x += (input.pitch * T.pitchRate * DEG * eff - av.x) * (1 - Math.exp(-dt * T.pitchResponse));
-    av.y += (input.yaw * T.yawRate * DEG * eff - av.y) * (1 - Math.exp(-dt * T.yawResponse));
-    av.z += (input.roll * T.rollRate * DEG * (0.5 + 0.5 * eff) - av.z) * (1 - Math.exp(-dt * T.rollResponse));
+    av.x += (input.pitch * pitch * DEG - av.x) * (1 - Math.exp(-dt * pitchResponse));
+    av.y += (input.yaw * yaw * DEG - av.y) * (1 - Math.exp(-dt * yawResponse));
+    // Slightly stronger damping on release limits overshoot after a full roll.
+    const damping = Math.abs(input.roll * roll * DEG) < Math.abs(av.z) ? 1.25 : 1;
+    av.z += (input.roll * roll * DEG - av.z) * (1 - Math.exp(-dt * rollResponse * damping));
     this.quaternion.multiply(_q.setFromAxisAngle(X, av.x * dt));
     this.quaternion.multiply(_q.setFromAxisAngle(Y, -av.y * dt));
     this.quaternion.multiply(_q.setFromAxisAngle(Z, -av.z * dt));
     this.quaternion.normalize();
     this.updateAxes();
 
-    // Throttle: W heads to fast, S to min, Shift (afterburner) to max, nothing settles at cruise.
-    this.throttle = Math.sign(input.throttle);
-    this.boost = !!input.boost;
+    // The burner powers the maneuver instead of accelerating through the brake.
+    const accelerating = this.boost && !vector && !split;
     let target = T.cruiseKmh * KMH;
-    if (this.boost) target = T.maxKmh * KMH;
+    if (accelerating) target = T.maxKmh * KMH;
+    else if (vector) target = T.minKmh * KMH;
     else if (this.throttle > 0) target = T.fastKmh * KMH;
     else if (this.throttle < 0) target = T.minKmh * KMH;
     const diff = target - this.speed;
-    const push = this.boost ? T.boostAccel : this.throttle > 0 ? T.throttleAccel : T.settleAccel;
-    const rate = diff > 0 ? push : (this.throttle < 0 && !this.boost ? T.brakeDecel : T.overspeedDrag);
+    const push = accelerating ? T.boostAccel : this.throttle > 0 ? T.throttleAccel : T.settleAccel;
+    const rate = diff > 0 ? push : (vector || (braking && !accelerating) ? T.brakeDecel : T.overspeedDrag);
     this.speed += clamp(diff, -rate * dt, rate * dt);
 
     // Energy: climbing costs speed, diving adds it, hard pulls bleed it.
@@ -145,10 +208,28 @@ export class FlightModel {
     const over = clamp((this.position.y - T.ceiling) / 150, 0, 1);
     this.speed -= over * 60 * dt;
 
-    // Flight path follows the nose while there is lift.
-    this.velDir.lerp(this.fwd, 1 - Math.exp(-dt * (0.6 + 5 * this.lift))).normalize();
+    const follow = 0.6 + 5 * this.lift;
+    if (this.drift > 0) {
+      // Let the nose swing ahead. Restore grip progressively near broadside
+      // so sustained input carves a turn without flipping the velocity vector.
+      const angle = this.velDir.angleTo(this.fwd);
+      const slip = Math.sin(angle);
+      const loose = this.drift * (1 - smoothstep(72 * DEG, 105 * DEG, angle));
+      const tracking = follow + (T.driftFollow - follow) * loose;
+      const step = Math.min(angle * (1 - Math.exp(-tracking * dt)), 150 * DEG * dt);
+      if (angle > 1e-7) {
+        _q.setFromUnitVectors(this.velDir, this.fwd);
+        this.velDir.applyQuaternion(_qi.identity().slerp(_q, step / angle)).normalize();
+      }
+      // Drag fades at low speed. Gravity still pulls the jet down in a slide.
+      this.speed -= T.driftDrag * slip * slip * this.drift * this.lift * dt;
+    } else {
+      this.velDir.lerp(this.fwd, 1 - Math.exp(-dt * follow)).normalize();
+    }
     _v.copy(this.velDir).multiplyScalar(this.speed);
-    _v.y -= ((1 - this.lift) * 9.81 + over * 40) * dt;
+    const lostLift = this.drift * (1 - Math.max(0, this.fwd.dot(this.velDir)));
+    const lift = this.lift * (1 - lostLift);
+    _v.y -= ((1 - lift) * 9.81 + over * 40) * dt;
     this.speed = clamp(_v.length(), 15, T.vneKmh * KMH);
     this.velDir.copy(_v).normalize();
 

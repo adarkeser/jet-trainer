@@ -8,6 +8,8 @@ import { Hud } from './hud.js';
 import { createMenu } from './menu.js';
 import { createGraphics } from './graphics.js';
 import { createTuner } from './tuner.js';
+import { Room } from './room.js';
+import { Players } from './players.js';
 import { Targets } from './targets.js';
 import { Gun } from './weapons.js';
 import { Sfx } from './audio.js';
@@ -33,7 +35,9 @@ const explosion = new Explosion(scene);
 const fm = new FlightModel();
 const controls = new Controls();
 const hud = new Hud(document.getElementById('hud'));
-const targets = new Targets(scene, world, controls.config.units);
+const range = new THREE.Group();
+scene.add(range);
+const targets = new Targets(range, world, controls.config.units);
 const gun = new Gun(scene, world);
 const bombs = new Bombs(scene, world, targets);
 jet.mountBombs(bombGeometry(), bombMaterial);
@@ -49,7 +53,8 @@ function setJetType(type) {
 }
 const sfx = new Sfx();
 const stats = new Stats(renderer);
-const score = { shots: 0, hits: 0, kills: 0 };
+const soloScore = { shots: 0, hits: 0, kills: 0 };
+let score = soloScore;
 const fx = { hitAge: 9, killAge: 9, killed: {} };
 const KILL_NAMES = { air: 'drone', tank: 'tank', aa: 'AA gun', cannon: 'field gun', soldier: 'soldier' };
 // Count what was destroyed. Kills within the 1.6 s the message shows add up, so a bomb run reads
@@ -100,6 +105,7 @@ let chaseYaw = 0;
 let chasePitch = 0;
 const pitchLimit = Math.PI / 2 - 0.001;
 const inverseView = new THREE.Quaternion();
+const chaseDir = new THREE.Vector3();
 const localUp = new THREE.Vector3();
 const chaseShift = new THREE.Vector2();
 const CHASE_DISTANCE = 23.5;
@@ -118,7 +124,13 @@ function syncAimToJet() {
 }
 
 function respawn() {
-  fm.reset(SPAWN, spawnHeading);
+  room.life++;
+  if (room.active) {
+    const angle = room.id * 2 * Math.PI / 3;
+    const start = new THREE.Vector3(0, 900, 1300).applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
+    start.y = Math.max(start.y, world.groundHeight(start.x, start.z) + 400);
+    fm.reset(start, angle);
+  } else fm.reset(SPAWN, spawnHeading);
   jet.reset(fm);
   explosion.stop();
   gun.clear();
@@ -166,7 +178,7 @@ function step(dt) {
     return;
   }
   explosion.update(dt);
-  targets.update(dt, fm.position);
+  if (!room.active) targets.update(dt, fm.position);
   fx.hitAge += dt;
   fx.killAge += dt;
   // Weapons: 1 machine gun, 2 bombs, F switches. Only the attack jet has bombs.
@@ -174,7 +186,7 @@ function step(dt) {
   if (controls.tapped('weapon2') && isAttack()) weapon = 'bombs';
   if (controls.tapped('nextWeapon') && isAttack()) weapon = weapon === 'gun' ? 'bombs' : 'gun';
   const trigger = !state.crashed && controls.held('fire');
-  const shot = gun.update(dt, fm, trigger && weapon === 'gun', targets);
+  const shot = gun.update(dt, fm, trigger && weapon === 'gun', room.active ? players : targets);
   const bombRun = bombs.update(dt, fm, trigger && weapon === 'bombs');
   jet.setBombCount(bombs.ammo);
   score.kills += bombRun.kills;
@@ -241,7 +253,7 @@ function step(dt) {
 
   const ground = Math.max(world.groundHeight(fm.position.x, fm.position.z), 0);
   state.agl = fm.position.y - ground;
-  if (state.agl < 1.3 || targets.collides(fm.position, 6) || world.insideBuilding(fm.position, 3.5)) {
+  if (state.agl < 1.3 || (!room.active && targets.collides(fm.position, 6)) || world.insideBuilding(fm.position, 3.5)) {
     crash();
     return;
   }
@@ -294,15 +306,17 @@ function placeCamera(dt) {
     camera.position.copy(COCKPIT_OFFSET).applyQuaternion(fm.quaternion).add(fm.position);
     camera.quaternion.copy(camQuat).multiply(lookQuat);
   } else {
-    // Only heading and elevation drive the chase horizon. Near vertical the
-    // nose has no reliable heading, so hold it and ease across the loop apex.
-    const horizontal = Math.hypot(fm.fwd.x, fm.fwd.z);
-    const yaw = aimMode ? aim.yaw : Math.atan2(-fm.fwd.x, -fm.fwd.z);
-    const pitch = aimMode ? aim.pitch : Math.atan2(fm.fwd.y, horizontal);
+    // Stay behind the flight path while the jet rotates across the view.
+    // Blend back to the usual nose or aim view as grip returns.
+    const slide = THREE.MathUtils.smoothstep(fm.drift, 0, 0.35);
+    chaseDir.copy(aimMode ? aim.dir : fm.fwd).lerp(fm.velDir, slide).normalize();
+    const horizontal = Math.hypot(chaseDir.x, chaseDir.z);
+    const yaw = Math.atan2(-chaseDir.x, -chaseDir.z);
+    const pitch = Math.atan2(chaseDir.y, horizontal);
     const follow = 1 - Math.exp(-dt * (aimMode ? 10.5 : 13));
     const delta = yaw - chaseYaw;
     const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
-    const weight = aimMode ? 1 : THREE.MathUtils.smoothstep(horizontal, 0.015, 0.12);
+    const weight = aimMode && !slide ? 1 : THREE.MathUtils.smoothstep(horizontal, 0.015, 0.12);
     chaseYaw += clamp(turn * follow, -10 * dt, 10 * dt) * weight;
     chasePitch += (pitch - chasePitch) * follow;
     camQuat.setFromEuler(euler.set(chasePitch, chaseYaw, 0));
@@ -311,8 +325,11 @@ function placeCamera(dt) {
     // from the camera moves the aircraft across frame and lifts it in a roll.
     localUp.copy(fm.up).applyQuaternion(inverseView.copy(camQuat).invert());
     const bank = localUp.x;
-    const side = clamp(8.8 * bank + 5 * fm.angVel.y, -7, 7);
-    const lift = clamp(3 * bank * bank + 4.7 * (1 - localUp.y) + 3.2 * fm.angVel.x, 0, 10);
+    const side = clamp(8.8 * bank + 5 * fm.angVel.y * (1 - slide), -7, 7);
+    // Lift during a bank, then settle below center on either side of a roll.
+    // Leave a little more room for the downward-facing fin when inverted.
+    const inverted = Math.max(0, -localUp.y);
+    const lift = clamp(5.5 * bank * bank + 1.6 * inverted * inverted + 3.2 * fm.angVel.x * (1 - slide), 0, 5.5);
     const response = 1 - Math.exp(-dt * 8);
     chaseShift.x += (side - chaseShift.x) * response;
     chaseShift.y += (lift - chaseShift.y) * response;
@@ -336,7 +353,20 @@ const graphics = createGraphics({ renderer, scene, camera, world });
 graphics.setQuality(controls.config.quality);
 createTuner({ world, graphics });
 
+const room = new Room(() => {
+  score = room.active ? { shots: 0, hits: 0, kills: 0 } : soloScore;
+  fx.hitAge = fx.killAge = 9;
+  range.visible = !room.active;
+  bombs.targets = room.active ? players : targets;
+  if (!room.active && !state.paused) stopFlying();
+  respawn();
+}, () => {
+  if (!state.crashed) crash();
+});
+const players = new Players(scene, room, jet);
+
 const menu = createMenu(document.getElementById('menu'), controls, {
+  room,
   onFly: () => requestFly(false),
   onPadFly: () => requestFly(true),
   onQuality: (mode) => graphics.setQuality(mode),
@@ -361,6 +391,11 @@ function setFlying(mode) {
 }
 
 function requestFly(fromPad) {
+  if (room.busy) return;
+  if (room.joining && !room.active) {
+    room.start(room.joining);
+    return;
+  }
   sfx.start();
   if (fromPad) {
     setFlying('pad');
@@ -485,13 +520,13 @@ function updateCockpitScreen() {
   const now = performance.now();
   if (now < screenTimer) return;
   screenTimer = now + 250;
-  const thr = fm.boost ? 'AFTERBURNER' : fm.throttle > 0 ? 'THROTTLE UP' : fm.throttle < 0 ? 'AIR BRAKE' : 'CRUISE';
+  const thr = fm.maneuver ? fm.maneuver.toUpperCase() : fm.boost ? 'AFTERBURNER' : fm.throttle > 0 ? 'THROTTLE UP' : fm.throttle < 0 ? 'AIR BRAKE' : 'CRUISE';
   const acc = score.shots ? Math.round((100 * score.hits) / score.shots) : 0;
   jet.setDisplay([
     thr,
     `SPD ${String(Math.round(fm.kmh)).padStart(4)} KMH`,
     `ALT ${String(Math.round(fm.position.y)).padStart(4)} M`,
-    `KILLS ${score.kills}  ACC ${acc}%`,
+    `KILLS ${room.active ? room.pilots[room.id].score : score.kills}  ACC ${acc}%`,
     weapon === 'bombs' ? `BOMBS ${bombs.ammo}/${BOMBS.capacity}` : gun.overheated ? 'GUN OVERHEAT' : `GUN HEAT ${Math.round(gun.heat * 100)}%`,
   ]);
 }
@@ -509,7 +544,12 @@ function frame() {
   }
   if (state.paused) menu.padNav(performance.now(), dt);
   if (!state.paused && rawDt < 0.25) adaptResolution(rawDt);
+  players.update(dt);
   if (!state.paused) step(dt);
+  if (room.active) {
+    room.local = [...fm.position.toArray(), ...fm.quaternion.toArray(), Number(isAttack()),
+      Number(!state.paused && !state.crashed), room.life];
+  }
   updateDualSense();
   placeCamera(dt);
   world.update(camera, fm.position);
@@ -520,7 +560,8 @@ function frame() {
     glass: state.cameraMode === 'cockpit' ? jet.glassPoints() : null,
     dt,
     gunPoint,
-    targetList: targets.list,
+    room,
+    targetList: room.active ? players.list : targets.list,
     sites: world.sites,
     gun,
     weapon,

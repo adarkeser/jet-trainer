@@ -14,7 +14,27 @@ python3 -m http.server 8137
 
 Open http://127.0.0.1:8137. ES modules do not load from `file://`, so a server is needed.
 
+## Play with friends
+
+1. Choose **Host game**, then **Copy invite link**. Send it to one or two friends.
+2. Friends open the link and choose **Join game**. Everyone picks a jet and clicks **Start flying**.
+3. Esc hides your jet while the menu is open. The match keeps running. Closing the host tab ends the game.
+
+The host is P1. Each pilot gets one point for downing another player. Respawning keeps your score. Leaving clears it. Training targets only appear in solo play.
+
+Share the link only with trusted friends. Anyone with the link can join an open slot. Direct WebRTC connections can reveal IP addresses to the other end. The host accepts reports from each player's browser, so this is for friendly games.
+
+[PeerJS](https://peerjs.com/) loads on demand from jsDelivr. The public PeerJS server introduces browsers and Google STUN helps them connect. No account, paid relay or game server is required. Some networks block direct connections. Try another host if joining fails. A localhost link only works on the host computer.
+
+## Trying a drift
+
+Choose Fighter and fly level at about 600 km/h. Hold Left Shift and yaw for half a second (A/D on BF6 default, Q/E on Mouse yaw). The chase camera follows your travel path as the jet turns sideways. Release yaw and keep Shift down to accelerate out. Above 685 km/h, brake off about 50 km/h first, then release S and immediately press Shift and yaw.
+
+Above 700 km/h, brake and pull up hard without Shift for a Cobra. The attack jet gets a smaller sideways slide with brake, burner and yaw. On a controller, hold the burner button while braking, even in toggle mode.
+
 ## Files
+
+- `src/room.js` handles invites, connections, health and scores. `src/players.js` draws remote jets and smooths their movement.
 
 - `src/flight.js`: arcade flight model. Every feel number is in `TUNING` at the top (speeds, best turn band, turn rates, ceiling); `JET_TYPES` holds the attack jet's slower, heavier overrides. They are guesses, not measured from BF6.
 - `src/controls.js`: key bindings, mouse handling, the three presets. Settings save to localStorage.

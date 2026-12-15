@@ -379,7 +379,7 @@ export class Hud {
         }
         ctx.closePath();
         ctx.fill();
-        if (!soldier) this.text(`${Math.round(dist)} m`, x, yy - 16, { size: 12, align: 'center', color: DANGER });
+        if (!soldier) this.text((t.slot == null ? '' : 'P' + (t.slot + 1) + '  ') + Math.round(dist) + ' m', x, yy - 16, { size: 12, align: 'center', color: DANGER });
       } else if (arrows.has(t)) {
         _v.copy(t.pos).applyMatrix4(cam.matrixWorldInverse);
         const ang = Math.atan2(-_v.y, _v.x);
@@ -426,6 +426,13 @@ export class Hud {
   }
 
   score(s) {
+    if (s.room?.active) {
+      const { pilots, id } = s.room;
+      const points = pilots.map((p, i) => p && ('P' + (i + 1) + '  ' + p.score)).filter(Boolean);
+      this.text(points.join('     '), this.w - 28, 30, { size: 17, weight: 700, align: 'right' });
+      this.text('You P' + (id + 1) + '     HP ' + pilots[id].hp, this.w - 28, 52, { size: 13, align: 'right' });
+      return;
+    }
     const sc = s.score;
     const acc = sc.shots ? Math.round((100 * sc.hits) / sc.shots) : 0;
     this.text(`Kills ${sc.kills}`, this.w - 28, 30, { size: 17, weight: 700, align: 'right' });
@@ -530,7 +537,7 @@ export class Hud {
     const { cx, minY, maxY, tapeOff } = this.L;
     const fm = s.fm;
     const y = minY + (maxY - minY) * 0.64;
-    const thr = fm.boost ? 'AB' : fm.throttle > 0 ? 'MIL' : fm.throttle < 0 ? 'BRK' : 'CRZ';
+    const thr = fm.maneuver || (fm.boost ? 'AB' : fm.throttle > 0 ? 'MIL' : fm.throttle < 0 ? 'BRK' : 'CRZ');
     const wpn = s.bombs && s.bombs.selected ? `BOMB ${s.bombs.ammo}` : 'GUN';
     const left = [`M ${(fm.kmh / 1225).toFixed(2)}`, `G ${fm.g.toFixed(1)}`, thr, wpn];
     const gun = s.gun.overheated ? 'GUN OVHT' : s.gun.heat > 0.75 ? 'GUN HOT' : '';
@@ -550,7 +557,7 @@ export class Hud {
       this.text(`${s.keyNames.fire} fire     ${s.keyNames.menu} settings     ${s.keyNames.camera} camera     ${s.keyNames.respawn} respawn`, 28, 52, { size: 13, color: INK });
       return;
     }
-    const thr = fm.boost ? 'Afterburner' : fm.throttle > 0 ? 'Throttle up' : fm.throttle < 0 ? 'Air brake' : 'Cruise';
+    const thr = fm.maneuver || (fm.boost ? 'Afterburner' : fm.throttle > 0 ? 'Throttle up' : fm.throttle < 0 ? 'Air brake' : 'Cruise');
     this.text(thr, x, y, { size: 22, weight: 700, color: fm.boost ? WARN : this.ink });
     y += 28;
     this.text(`G ${fm.g.toFixed(1)}`, x, y, { size: 16 });
@@ -603,7 +610,7 @@ export class Hud {
     ctx.globalAlpha = this.alpha;
     ctx.fillStyle = cmd.boost ? WARN : this.ink;
     if (cmd.boost) ctx.fillRect(tx - 5, by - r, 10, r);
-    else if (cmd.throttle !== 0) ctx.fillRect(tx - 5, cmd.throttle > 0 ? by - r * 0.6 : by, 10, r * 0.6);
+    if (cmd.throttle < 0 || (!cmd.boost && cmd.throttle > 0)) ctx.fillRect(tx - 5, cmd.throttle > 0 ? by - r * 0.6 : by, 10, r * 0.6);
     this.line([tx - 9, by], [tx + 9, by]);
     this.text('Throttle', tx, by + r + 14, { size: 12, align: 'center' });
   }
