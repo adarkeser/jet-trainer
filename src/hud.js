@@ -163,7 +163,7 @@ export class Hud {
 
     ctx.strokeStyle = this.ink;
     this.score(s);
-    if (s.stats) this.statsPanel(s.stats);
+    if (s.stats) this.statsPanel(s.stats, s.room?.active ? 122 : 74);
     if (s.toast) this.text(s.toast, this.w / 2, 104, { size: 15, weight: 700, align: 'center', color: WARN });
     this.info(s);
     this.inputs(s);
@@ -379,7 +379,7 @@ export class Hud {
         }
         ctx.closePath();
         ctx.fill();
-        if (!soldier) this.text((t.slot == null ? '' : 'P' + (t.slot + 1) + '  ') + Math.round(dist) + ' m', x, yy - 16, { size: 12, align: 'center', color: DANGER });
+        if (!soldier) this.text((t.name ? t.name + '  ' : '') + Math.round(dist) + ' m', x, yy - 16, { size: 12, align: 'center', color: DANGER });
       } else if (arrows.has(t)) {
         _v.copy(t.pos).applyMatrix4(cam.matrixWorldInverse);
         const ang = Math.atan2(-_v.y, _v.x);
@@ -399,7 +399,7 @@ export class Hud {
     }
   }
 
-  statsPanel(st) {
+  statsPanel(st, top) {
     const { ctx } = this;
     const mb = (v) => (v == null ? 'n/a' : `${Math.round(v)} MB`);
     const lines = [
@@ -412,7 +412,6 @@ export class Hud {
       ['Resolution', `${(st.pixelRatio ?? 1).toFixed(2)}x`],
     ];
     const x = this.w - 28;
-    const top = 74;
     ctx.save();
     ctx.shadowBlur = 0;
     ctx.fillStyle = 'rgba(6, 14, 12, 0.6)';
@@ -427,10 +426,17 @@ export class Hud {
 
   score(s) {
     if (s.room?.active) {
+      // One row per pilot, ours in bold.
       const { pilots, id } = s.room;
-      const points = pilots.map((p, i) => p && ('P' + (i + 1) + '  ' + p.score)).filter(Boolean);
-      this.text(points.join('     '), this.w - 28, 30, { size: 17, weight: 700, align: 'right' });
-      this.text('You P' + (id + 1) + '     HP ' + pilots[id].hp, this.w - 28, 52, { size: 13, align: 'right' });
+      let y = 30;
+      pilots.forEach((p, i) => {
+        if (!p) return;
+        const weight = i === id ? 700 : 400;
+        this.text(String(p.score), this.w - 28, y, { size: 16, weight, align: 'right' });
+        this.text(p.name, this.w - 64, y, { size: 16, weight, align: 'right' });
+        y += 23;
+      });
+      this.text('HP ' + pilots[id].hp, this.w - 28, y + 3, { size: 13, align: 'right' });
       return;
     }
     const sc = s.score;

@@ -55,6 +55,7 @@ export class Players {
       t.models.forEach((model, i) => { model.visible = i === type; });
       tracks[slot].draw(now, t.pos, t.mesh.quaternion);
       t.key = p.key;
+      t.name = p.name;
       t.alive = t.mesh.visible = true;
     });
   }

@@ -17,6 +17,16 @@ function loadPeer() {
   return library;
 }
 
+// Pilots pick a name before they host or join. It is kept for the next visit.
+export const NAME_MAX = 30;
+const NAME_KEY = 'jet-trainer.name';
+// One line, no invisible characters.
+const cleanName = (s) => [...String(s).replace(/\s+/g, ' ').replace(/\p{C}/gu, '').trim()].slice(0, NAME_MAX).join('');
+
+function savedName() {
+  try { return cleanName(localStorage.getItem(NAME_KEY) ?? ''); } catch { return ''; }
+}
+
 // A pose is position (3), rotation (4), jet type, flying, life, time in seconds on that
 // pilot's computer, velocity (3).
 const TIME = 10;
@@ -40,6 +50,7 @@ export class Room {
   tracks = []; // recent movement of the other pilots, by slot
   channels = new Map();
   status = '';
+  name = savedName();
   joining = invite;
   life = 0;
   serial = 0;
@@ -70,6 +81,19 @@ export class Room {
       panel.append(b);
     };
     if (!this.busy && !this.active) {
+      const field = document.createElement('label');
+      field.className = 'name';
+      field.textContent = 'Your name';
+      const input = this.field = document.createElement('input');
+      input.id = 'pilot-name';
+      input.maxLength = NAME_MAX;
+      input.autocomplete = 'nickname';
+      input.spellcheck = false;
+      input.value = this.name;
+      input.oninput = () => { this.name = cleanName(input.value); };
+      input.onkeydown = (e) => { if (e.key === 'Enter') this.start(this.joining); };
+      field.append(input);
+      panel.append(field);
       if (this.joining) button('Join game', () => this.start(this.joining));
       else button('Host game', () => this.start());
     }
@@ -89,8 +113,8 @@ export class Room {
     });
     const info = document.createElement('div');
     info.setAttribute('role', 'status');
-    info.textContent = this.active ? (this.id ? 'Joined' : 'Hosting') + ' · ' +
-      this.pilots.filter(Boolean).length + '/3 pilots · You are P' + (this.id + 1)
+    info.textContent = this.active ? (this.id ? 'Joined' : 'Hosting') + ', ' +
+      this.pilots.filter(Boolean).length + ' of 3 pilots: ' + this.roster()
       : this.status || (this.joining ? 'You have an invite. Join before flying.' : 'Play with up to two friends.');
     panel.append(info);
     if (!this.busy && !this.active) {
@@ -99,6 +123,8 @@ export class Room {
       panel.append(note);
     }
   }
+
+  roster() { return this.pilots.filter(Boolean).map(p => p.name).join(', '); }
 
   close(status) {
     const active = this.active;
@@ -121,6 +147,13 @@ export class Room {
   }
 
   async start(host) {
+    if (!this.name) {
+      this.status = 'Type your name first.';
+      this.render();
+      this.field.focus();
+      return;
+    }
+    try { localStorage.setItem(NAME_KEY, this.name); } catch { /* private window */ }
     this.busy = true;
     this.status = host ? 'Joining game…' : 'Starting game…';
     this.render();
@@ -152,7 +185,7 @@ export class Room {
           if (this.peer !== peer || !slot) return c.close();
           c.lastSeen = performance.now();
           this.channels.set(slot, c);
-          this.pilots[slot] = this.pilot();
+          this.pilots[slot] = this.pilot('Pilot ' + (slot + 1)); // until the name arrives
           this.render();
           c.on('data', msg => {
             if (this.channels.get(slot) !== c) return;
@@ -162,6 +195,10 @@ export class Room {
               this.follow(slot);
               this.share(slot);
             } else if (Array.isArray(msg) && msg.length === 3) this.hit(slot, ...msg);
+            else if (typeof msg?.name === 'string') {
+              this.pilots[slot].name = cleanName(msg.name) || this.pilots[slot].name;
+              this.render();
+            }
           });
           c.on('close', () => {
             if (this.channels.get(slot) !== c) return;
@@ -174,7 +211,7 @@ export class Room {
       peer.on('open', () => {
         if (this.peer !== peer) return;
         if (!host) {
-          this.pilots = [this.pilot(), null, null];
+          this.pilots = [this.pilot(this.name), null, null];
           this.ready(0);
           return;
         }
@@ -187,21 +224,22 @@ export class Room {
         };
         c.on('error', lost);
         c.on('close', lost);
+        c.on('open', () => c.send({ name: this.name }));
         c.on('data', msg => {
           if (this.peer !== peer || ![1, 2].includes(msg?.id) || !Number.isInteger(msg.n) || !Array.isArray(msg.players) ||
               msg.players.length !== 3 || !msg.players[msg.id] || !msg.players[0] ||
               !slots.every(i => {
                 const p = msg.players[i];
-                return p === null || (p && Number.isInteger(p.hp) && Number.isInteger(p.score) &&
+                return p === null || (p && typeof p.name === 'string' && p.name.length <= NAME_MAX * 2 && Number.isInteger(p.hp) && Number.isInteger(p.score) &&
                   Number.isInteger(p.key) && (p.pose === null || validPose(p.pose)));
               })) return;
           c.lastSeen = performance.now();
           if (msg.n <= this.count) return; // a newer one is already here
           this.count = msg.n;
-          const count = this.pilots.filter(Boolean).length;
+          const before = this.roster();
           this.pilots = msg.players;
           if (!this.active) this.ready(msg.id);
-          else if (count !== this.pilots.filter(Boolean).length) this.render();
+          else if (before !== this.roster()) this.render();
           slots.forEach(i => this.follow(i));
           this.checkLoss();
         });
@@ -209,7 +247,7 @@ export class Room {
     } catch { fail(); }
   }
 
-  pilot() { return { hp: 100, score: 0, key: ++this.serial, pose: null }; }
+  pilot(name) { return { name, hp: 100, score: 0, key: ++this.serial, pose: null }; }
 
   ready(id) {
     clearTimeout(this.timer);

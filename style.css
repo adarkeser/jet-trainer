@@ -349,6 +349,21 @@ footer a { color: inherit; text-underline-offset: 2px; }
   font-size: 13px;
   color: var(--ink-soft);
 }
+.room .name { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; font-size: 14px; color: var(--ink); }
+.room .name input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px 3px;
+  border: 0;
+  border-bottom: 1.5px solid var(--ink);
+  border-radius: 0;
+  background: transparent;
+  font-family: var(--hand);
+  font-weight: 500;
+  font-size: 17px;
+  color: var(--pencil);
+}
+.room .name input:focus { outline: none; background: var(--highlighter); }
 .room .reset { margin: 0 0 5px; font-size: 15px; color: var(--ink); font-weight: 700; }
 .room .reset + .reset { margin-left: 18px; font-weight: 400; }
 .room .reset:focus-visible { outline: 2px solid var(--ink); }

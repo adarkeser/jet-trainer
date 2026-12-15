@@ -16,11 +16,11 @@ Open http://127.0.0.1:8137. ES modules do not load from `file://`, so a server i
 
 ## Play with friends
 
-1. Choose **Host game**, then **Copy invite link**. Send it to one or two friends.
-2. Friends open the link and choose **Join game**. Everyone picks a jet and clicks **Start flying**.
+1. Type your name (up to 30 characters), choose **Host game**, then **Copy invite link**. Send it to one or two friends.
+2. Friends open the link, type their name and choose **Join game**. Everyone picks a jet and clicks **Start flying**.
 3. Esc hides your jet while the menu is open, and so does switching to another tab. The match keeps running. Closing the host tab ends the game.
 
-The host is P1. Each pilot gets one point for downing another player. Respawning keeps your score. Leaving clears it. Training targets only appear in solo play.
+Names show over the jets and in the score list. Each pilot gets one point for downing another player. Respawning keeps your score. Leaving clears it. Training targets only appear in solo play.
 
 Share the link only with trusted friends. Anyone with the link can join an open slot. Direct WebRTC connections can reveal IP addresses to the other end. The host accepts reports from each player's browser, so this is for friendly games.
 
