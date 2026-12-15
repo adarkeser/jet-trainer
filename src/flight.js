@@ -20,7 +20,7 @@ export const TUNING = {
   brakeDecel: 42,
   settleAccel: 5, // drift back to cruise when slower, weaker than gravity in a climb
   overspeedDrag: 6, // drift back to cruise when faster, weaker than gravity in a dive
-  pitchRate: 64, // deg/s at best speed
+  pitchRate: 57, // deg/s at best speed
   rollRate: 190,
   yawRate: 30,
   pitchResponse: 4.6, // response rates in 1/s, lower means more inertia
@@ -56,7 +56,7 @@ export const JET_TYPES = {
     tuning: {
       vectorPitch: 0, vectorYaw: 45, // throttle splitting only
       cruiseKmh: 520, fastKmh: 715, maxKmh: 900, sweetLowKmh: 425, sweetHighKmh: 595,
-      pitchRate: 52, rollRate: 150, yawRate: 26, boostAccel: 43, throttleAccel: 22,
+      pitchRate: 46, rollRate: 150, yawRate: 26, boostAccel: 43, throttleAccel: 22,
     },
   },
 };
