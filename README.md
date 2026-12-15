@@ -30,7 +30,7 @@ Share the link only with trusted friends. Anyone with the link can join an open 
 
 Choose Fighter and fly level at about 600 km/h. Hold Left Shift and yaw for half a second (A/D on BF6 default, Q/E on Mouse yaw). The chase camera follows your travel path as the jet turns sideways. Release yaw and keep Shift down to accelerate out. Above 685 km/h, brake off about 50 km/h first, then release the brake (S on BF6 default, Space on Mouse yaw) and immediately press Shift and yaw.
 
-Above 700 km/h, brake and pull up hard without Shift for a Cobra. The attack jet gets a smaller sideways slide with brake, burner and yaw. On a controller, hold the burner button while braking, even in toggle mode.
+Above 700 km/h, brake and pitch hard up or down without Shift for a Cobra (Space with S or W on Mouse yaw). The attack jet gets a smaller sideways slide with brake, burner and yaw. On a controller, hold the burner button while braking, even in toggle mode.
 
 ## Files
 

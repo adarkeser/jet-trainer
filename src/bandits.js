@@ -32,7 +32,9 @@ export const LEVELS = {
 };
 const STEP = 0.12; // s per step while looking ahead
 const STEPS = Math.round(BANDITS.ahead / STEP);
-const TUNING = { ...FIGHTER_TUNING }; // shared by all of them, set by setLevel
+// Shared by all of them, set by setLevel. They set off a nose-down Cobra by accident while
+// braking and aiming down, and hit the ground more often, so only we have it.
+const TUNING = { ...FIGHTER_TUNING, cobraDown: false };
 const DEG = Math.PI / 180;
 
 const _a = new THREE.Vector3();

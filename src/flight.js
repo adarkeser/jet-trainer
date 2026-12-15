@@ -41,8 +41,9 @@ export const TUNING = {
   driftFollow: 0.14, // how quickly travel turns toward the nose, per second
   driftDrag: 36, // extra m/s² lost broadside
   driftRecovery: 0.36, // seconds for grip to return by 63%
-  cobraStart: 700, // km/h, brake + hard pitch up without burner
+  cobraStart: 700, // km/h, brake + hard pitch up or down without burner
   cobraFull: 880,
+  cobraDown: true, // pushing the nose down works too
 };
 
 // The two jets. The fighter uses TUNING as written; the attack jet is slower, heavier and turns
@@ -162,8 +163,9 @@ export class FlightModel {
     const vector = fighter && !braking && this.boost && ready && Math.abs(input.yaw) > (sliding ? 0.08 : 0.25);
     if (vector) this.driftWindow = 0;
     const split = braking && this.boost && !fighter && Math.abs(input.yaw) > 0.05;
+    const pull = T.cobraDown ? Math.abs(input.pitch) : input.pitch;
     const cobra = braking && !this.boost && fighter
-      ? smoothstep(T.cobraStart, T.cobraFull, kmh) * smoothstep(0.6, 1, input.pitch) : 0;
+      ? smoothstep(T.cobraStart, T.cobraFull, kmh) * smoothstep(0.6, 1, pull) : 0;
     this.maneuver = vector ? 'Drift' : split ? 'Split' : cobra > 0.1 ? 'Cobra' : '';
     const gripLoss = vector ? 1 : split ? 0.65 * Math.abs(input.yaw) : cobra;
     const response = gripLoss > this.drift ? 0.035 : T.driftRecovery;
