@@ -594,7 +594,6 @@ function frame() {
     camera,
     cmd,
     crashed: state.crashed,
-    agl: state.agl,
     warnings: state.warnings,
     cameraMode: state.cameraMode,
     aimDir: controls.config.mouse === 'aim' ? aim.dir : null,

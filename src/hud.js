@@ -4,6 +4,7 @@ import { TUNING } from './flight.js';
 import { BOMBS } from './bombs.js';
 import { SEE } from './targets.js';
 import { siteDistance } from './places.js';
+import { Radar } from './radar.js';
 
 const INK = '#e2fbef';
 const BEST = '#8effc7';
@@ -16,12 +17,9 @@ const FONT = "'B612', system-ui, sans-serif"; // Airbus's cockpit display typefa
 const DEG = Math.PI / 180;
 const PLACE_NAMES = { town: 'Town', airfield: 'Airfield', base: 'Base', industrial: 'Industrial', village: 'Village', radar: 'Radar' };
 const PLACE_NEAR = 1000; // place pins hide once you are this close to the place's edge
-const UP = new THREE.Vector3(0, 1, 0);
+const GUN_DOTS = 14;
 
 const _v = new THREE.Vector3();
-const _h = new THREE.Vector3();
-const _r = new THREE.Vector3();
-const _d = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _t = new THREE.Vector3();
 
@@ -35,6 +33,7 @@ export class Hud {
     this.k = 1; // text scale
     this.alpha = 1; // opacity of the flight symbols
     this.L = null;
+    this.radar = new Radar();
     this.resize();
     addEventListener('resize', () => this.resize());
   }
@@ -147,7 +146,6 @@ export class Hud {
     // Looking away from the glass in cockpit view (free look): no flight symbols at all.
     const offGlass = s.cameraMode === 'cockpit' && s.glass && !s.crashed && !poly;
     if (!s.crashed && !offGlass) {
-      this.ladder(s);
       this.markers(s);
       this.gunHud(s);
     }
@@ -167,57 +165,15 @@ export class Hud {
     if (s.toast) this.text(s.toast, this.w / 2, 104, { size: 15, weight: 700, align: 'center', color: WARN });
     this.info(s);
     this.inputs(s);
+    const R = Math.max(70, Math.min(124, Math.min(this.w, this.h) * 0.13));
+    this.radar.draw(ctx, this.w - 28 - R, this.h - 28 - R, R, { ...s, time: this.time });
     this.warnings(s);
     ctx.restore();
   }
 
-  ladder(s) {
-    const { ctx } = this;
-    const cam = s.camera;
-    const fwd = s.fm.fwd;
-    _h.set(fwd.x, 0, fwd.z);
-    if (_h.lengthSq() < 1e-4) _h.set(-s.fm.up.x, 0, -s.fm.up.z).multiplyScalar(Math.sign(fwd.y));
-    if (_h.lengthSq() < 1e-6) return;
-    _h.normalize();
-    _r.crossVectors(_h, UP).normalize();
-    const R = 2000;
-    for (let p = -80; p <= 80; p += 10) {
-      const pr = p * DEG;
-      _d.copy(_h).multiplyScalar(Math.cos(pr)).addScaledVector(UP, Math.sin(pr));
-      _c.copy(cam.position).addScaledVector(_d, R);
-      const gap = R * Math.tan((p === 0 ? 4 : 3) * DEG);
-      const len = R * Math.tan((p === 0 ? 24 : 8) * DEG);
-      const pts = [gap, len, -gap, -len].map((o) => this.project(cam, _v.copy(_c).addScaledVector(_r, o)));
-      if (pts.some((q) => !q)) continue;
-      ctx.globalAlpha = (p === 0 ? 0.9 : 0.7) * this.alpha;
-      ctx.setLineDash(p < 0 ? [7, 5] : []);
-      this.line(pts[0], pts[1]);
-      this.line(pts[2], pts[3]);
-      if (p !== 0) {
-        for (const [inner, outer] of [[pts[0], pts[1]], [pts[2], pts[3]]]) {
-          const dx = outer[0] - inner[0];
-          const dy = outer[1] - inner[1];
-          const l = Math.hypot(dx, dy) || 1;
-          this.text(String(Math.abs(p)), outer[0] + (dx / l) * 16, outer[1] + (dy / l) * 16, { size: 13, align: 'center' });
-        }
-      }
-    }
-    ctx.setLineDash([]);
-    ctx.globalAlpha = this.alpha;
-  }
-
+  // Look and turn: the point the jet is flying to.
   markers(s) {
     const { ctx } = this;
-    const path = this.dirPoint(s.camera, s.fm.velDir);
-    if (path) {
-      const [x, y] = path;
-      ctx.beginPath();
-      ctx.arc(x, y, 6, 0, Math.PI * 2);
-      ctx.moveTo(x - 6, y); ctx.lineTo(x - 17, y);
-      ctx.moveTo(x + 6, y); ctx.lineTo(x + 17, y);
-      ctx.moveTo(x, y - 6); ctx.lineTo(x, y - 13);
-      ctx.stroke();
-    }
     if (s.aimDir) {
       const aim = this.dirPoint(s.camera, s.aimDir);
       if (aim) {
@@ -234,7 +190,6 @@ export class Hud {
     }
   }
 
-  // Gun reticle where the bullets go, hit markers and heat.
   // Bomb aim: a thin yellow ring lying on the ground where a bomb dropped now would land,
   // seen in perspective (round from above, a flat oval from a shallow dive) and draped over
   // the terrain. It is the game helping you, not jet symbology, so it is never clipped to the
@@ -274,6 +229,8 @@ export class Hud {
     ctx.restore();
   }
 
+  // Where the bullets go, after BF6: a ring of dots with nothing in the middle. The ring fills
+  // clockwise as the gun heats up. Full means overheated, and it empties as the gun cools.
   gunHud(s) {
     const { ctx } = this;
     const g = this.project(s.camera, s.gunPoint);
@@ -284,42 +241,45 @@ export class Hud {
       if (s.killAge < 1.6) this.text(s.killText || 'Target destroyed', x, y + 46, { size: 16, weight: 700, align: 'center', color: DANGER });
       return;
     }
+    const R = Math.max(24, Math.min(44, this.h * 0.04)) * (this.L.glass ? 0.72 : 1);
+    const dot = R * 0.085;
+    const { heat, overheated } = s.gun;
+    ctx.fillStyle = overheated ? DANGER : this.ink;
     ctx.beginPath();
-    ctx.arc(x, y, 13, 0, Math.PI * 2);
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      ctx.moveTo(x + dx * 13, y + dy * 13);
-      ctx.lineTo(x + dx * 19, y + dy * 19);
+    for (let i = 0; i < GUN_DOTS; i++) {
+      const a = (i / GUN_DOTS) * Math.PI * 2;
+      const px = x + Math.sin(a) * R;
+      const py = y - Math.cos(a) * R;
+      ctx.moveTo(px + dot, py);
+      ctx.arc(px, py, dot, 0, Math.PI * 2);
     }
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(x, y, 1.6, 0, Math.PI * 2);
-    ctx.fillStyle = this.ink;
     ctx.fill();
+    if (heat > 0.01) {
+      ctx.save();
+      ctx.strokeStyle = overheated ? DANGER : heat > 0.75 ? WARN : this.ink;
+      ctx.lineWidth = dot * 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(x, y, R, -Math.PI / 2, -Math.PI / 2 + heat * Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     const kill = s.killAge < 0.35;
     if (s.hitAge < 0.15 || kill) {
       ctx.save();
       ctx.strokeStyle = kill ? DANGER : this.ink;
       ctx.lineWidth = kill ? 2.6 : 2;
-      const r0 = kill ? 14 : 11;
-      const r1 = kill ? 26 : 19;
+      const r0 = R * (kill ? 0.3 : 0.35);
+      const r1 = R * (kill ? 0.85 : 0.65);
       for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
         this.line([x + dx * r0 * 0.7, y + dy * r0 * 0.7], [x + dx * r1 * 0.7, y + dy * r1 * 0.7]);
       }
       ctx.restore();
     }
-    if (s.killAge < 1.6) this.text(s.killText || 'Target destroyed', x, y + 46, { size: 16, weight: 700, align: 'center', color: DANGER });
-
-    if (s.gun.heat > 0.01) {
-      const bw = 80;
-      const over = s.gun.overheated;
-      ctx.globalAlpha = (0.5) * this.alpha;
-      ctx.strokeRect(x - bw / 2, y + 26, bw, 5);
-      ctx.globalAlpha = this.alpha;
-      ctx.fillStyle = over ? DANGER : s.gun.heat > 0.75 ? WARN : this.ink;
-      ctx.fillRect(x - bw / 2, y + 26, bw * s.gun.heat, 5);
-      if (over && s.killAge >= 1.6) this.text('Overheated', x, y + 46, { size: 14, weight: 600, align: 'center', color: DANGER });
-    }
+    const below = y + R + 20;
+    if (s.killAge < 1.6) this.text(s.killText || 'Target destroyed', x, below, { size: 16, weight: 700, align: 'center', color: DANGER });
+    else if (overheated) this.text('Overheated', x, below, { size: 14, weight: 600, align: 'center', color: DANGER });
   }
 
   // A pin over each place, seen from afar so you can find the fights. It fades out as you
@@ -507,10 +467,8 @@ export class Hud {
       if (major) this.text(String(v), x + 17, yOf(v), { size: 13 });
     }
     ctx.restore();
-    const low = s.agl < 60;
     this.valueBox(x + 18 * this.k, cy, 70, String(Math.round(alt)), alt > TUNING.ceiling ? WARN : this.ink, 'left');
     this.text('m', x + 26 * this.k, cy + 28 * this.k, { size: 12 });
-    if (!this.L.glass) this.text(`Above ground ${Math.max(0, Math.round(s.agl))}`, x + 18, cy + H / 2 + 14, { size: 13, color: low ? WARN : this.ink });
   }
 
   headingTape(s) {
@@ -538,7 +496,7 @@ export class Hud {
   }
 
   // Short status lines on the HUD glass, like a real HUD: Mach, G and throttle on the left,
-  // gun state and height above ground on the right.
+  // turn and gun state on the right.
   glassStatus(s) {
     const { cx, minY, maxY, tapeOff } = this.L;
     const fm = s.fm;
@@ -547,7 +505,7 @@ export class Hud {
     const wpn = s.bombs && s.bombs.selected ? `BOMB ${s.bombs.ammo}` : 'GUN';
     const left = [`M ${(fm.kmh / 1225).toFixed(2)}`, `G ${fm.g.toFixed(1)}`, thr, wpn];
     const gun = s.gun.overheated ? 'GUN OVHT' : s.gun.heat > 0.75 ? 'GUN HOT' : '';
-    const right = [`AL ${Math.max(0, Math.round(s.agl))}`, `TURN ${Math.round(fm.turnEff * 100)}`, gun].filter(Boolean);
+    const right = [`TURN ${Math.round(fm.turnEff * 100)}`, gun].filter(Boolean);
     const font = { size: 12, weight: 700 };
     left.forEach((t, i) => this.text(t, cx - tapeOff + 14, y + i * 15, { ...font, color: i === 2 && fm.boost ? WARN : this.ink }));
     right.forEach((t, i) => this.text(t, cx + tapeOff - 8, y + i * 15, { ...font, align: 'right', color: t.startsWith('GUN ') ? WARN : this.ink }));
