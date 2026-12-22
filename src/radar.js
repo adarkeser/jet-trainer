@@ -13,6 +13,7 @@ const LINE = 'rgba(178, 203, 180, 0.34)';
 const SWEEP = '142, 178, 128';
 const OWN = '#f4fbf2';
 const OTHER = '#ff5d4d';
+const FRIEND = '#7fc4ff';
 const MAP = 256; // pixels across the whole island
 
 // A jet from above, nose up, right half only. Mirrored when drawn.
@@ -143,7 +144,7 @@ export class Radar {
       const k = R / RADAR.range / Math.max(1, far);
       _f.set(0, 0, -1).applyQuaternion(t.mesh.quaternion);
       ctx.globalAlpha = far > 1 ? 0.75 : 1;
-      this.jet(ctx, (dx * cos + dz * sin) * k, (dz * cos - dx * sin) * k, headingOf(_f) - this.heading, icon, OTHER);
+      this.jet(ctx, (dx * cos + dz * sin) * k, (dz * cos - dx * sin) * k, headingOf(_f) - this.heading, icon, t.friend ? FRIEND : OTHER);
     }
     ctx.globalAlpha = 1;
     this.jet(ctx, 0, 0, headingOf(fm.fwd) - this.heading, icon * 0.9, OWN);

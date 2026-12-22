@@ -13,6 +13,7 @@ const GLASS_BEST = '#f4ffb8';
 const WARN = '#ffb547';
 const BOMB_AIM = '#f5d33c'; // the game's bomb aim aid, not jet symbology
 const DANGER = '#ff5d4d';
+const FRIEND = '#7fc4ff';
 const FONT = "'B612', system-ui, sans-serif"; // Airbus's cockpit display typeface
 const DEG = Math.PI / 180;
 const PLACE_NAMES = { town: 'Town', airfield: 'Airfield', base: 'Base', industrial: 'Industrial', village: 'Village', radar: 'Radar' };
@@ -27,6 +28,19 @@ const _r = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _t = new THREE.Vector3();
+
+// Red toward the edges, clear in the middle. Painted once, small, then stretched.
+function redEdge() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 56, 64, 64, 90);
+  g.addColorStop(0, 'rgba(255, 60, 40, 0)');
+  g.addColorStop(1, 'rgba(255, 60, 40, 0.4)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  return canvas;
+}
 
 export class Hud {
   constructor(canvas) {
@@ -167,7 +181,8 @@ export class Hud {
 
     ctx.strokeStyle = this.ink;
     this.score(s);
-    if (s.stats) this.statsPanel(s.stats, s.room?.active ? 122 : 74);
+    if (s.lane) this.lane(s);
+    if (s.stats) this.statsPanel(s.stats, s.room?.active ? 122 : s.lane ? 98 : 74);
     if (s.toast) this.text(s.toast, this.w / 2, 104, { size: 15, weight: 700, align: 'center', color: WARN });
     this.info(s);
     this.inputs(s);
@@ -410,10 +425,10 @@ export class Hud {
     // Edge arrows only for the nearest few targets, or a full island of them rings the screen.
     // Enemy jets within 3 km always get one.
     const farDrone = (t) => t.kind === 'air' && t.slot == null && t.pos.distanceTo(s.fm.position) > DRONE_NEAR;
-    const arrows = new Set(s.targetList.filter((t) => t.alive && t.kind !== 'soldier' && !farDrone(t))
+    const arrows = new Set(s.targetList.filter((t) => t.alive && !t.friend && t.kind !== 'soldier' && !farDrone(t))
       .sort((a, b) => a.pos.distanceToSquared(s.fm.position) - b.pos.distanceToSquared(s.fm.position)).slice(0, 6));
     for (const t of s.targetList) {
-      if (t.alive && t.kind === 'jet' && t.pos.distanceTo(s.fm.position) < 3000) arrows.add(t);
+      if (t.alive && !t.friend && t.kind === 'jet' && t.pos.distanceTo(s.fm.position) < 3000) arrows.add(t);
     }
     for (const t of s.targetList) {
       if (!t.alive || farDrone(t)) continue;
@@ -426,12 +441,13 @@ export class Hud {
       const p = this.project(cam, t.pos);
       const onScreen = p && p[0] > 20 && p[0] < this.w - 20 && p[1] > 20 && p[1] < this.h - 20;
       ctx.save();
-      ctx.fillStyle = DANGER;
-      ctx.strokeStyle = DANGER;
+      const color = t.friend ? FRIEND : DANGER;
+      ctx.fillStyle = color;
+      ctx.strokeStyle = color;
       if (onScreen) {
         const [x, y] = p;
         const yy = y - 16;
-        if (t.kind === 'jet') this.radar.jet(ctx, x, yy, 0, 0.95, DANGER);
+        if (t.kind === 'jet') this.radar.jet(ctx, x, yy, 0, 0.95, color);
         else {
           ctx.beginPath();
           if (t.kind === 'air') {
@@ -443,7 +459,7 @@ export class Hud {
           ctx.closePath();
           ctx.fill();
         }
-        if (!soldier) this.text((t.name ? t.name + '  ' : '') + Math.round(dist) + ' m', x, yy - 16, { size: 12, align: 'center', color: DANGER });
+        if (!soldier && !t.friend) this.text((t.name ? t.name + '  ' : '') + Math.round(dist) + ' m', x, yy - 16, { size: 12, align: 'center', color: DANGER });
       } else if (arrows.has(t)) {
         _v.copy(t.pos).applyMatrix4(cam.matrixWorldInverse);
         const ang = Math.atan2(-_v.y, _v.x);
@@ -507,6 +523,51 @@ export class Hud {
     const acc = sc.shots ? Math.round((100 * sc.hits) / sc.shots) : 0;
     this.text(`Kills ${sc.kills}`, this.w - 28, 30, { size: 17, weight: 700, align: 'right' });
     this.text(`Hits ${sc.hits}     Accuracy ${acc}%`, this.w - 28, 52, { size: 13, align: 'right' });
+  }
+
+  // The lane game, both views: the road from our base (left) to theirs, with the gun posts as
+  // squares and the tanks as ticks. Below it the time left. Our health is under the score.
+  lane(s) {
+    const { ctx } = this;
+    const { left, base, units, health } = s.lane;
+    const x = 28;
+    const y = 96;
+    const w = Math.min(300, this.w * 0.3);
+    const colors = [FRIEND, DANGER];
+    ctx.save();
+    ctx.shadowBlur = 0; // up to a hundred small marks
+    ctx.shadowColor = 'transparent';
+    ctx.globalAlpha = 0.5;
+    this.line([x, y], [x + w, y]);
+    ctx.globalAlpha = 1;
+    for (const u of units) {
+      const ux = x + u.at * w;
+      const up = u.team ? 1 : -1;
+      ctx.fillStyle = ctx.strokeStyle = colors[u.team];
+      if (u.kind === 'tank') this.line([ux, y + up * 2], [ux, y + up * 8]);
+    }
+    // One square per post, hollow once its guns are gone.
+    const posts = new Map();
+    for (const u of units) if (u.kind === 'aa') posts.set(u.at, { team: u.team, alive: u.alive || posts.get(u.at)?.alive });
+    for (const [at, p] of posts) {
+      ctx.fillStyle = ctx.strokeStyle = colors[p.team];
+      ctx[p.alive ? 'fillRect' : 'strokeRect'](x + at * w - 4, y - 4, 8, 8);
+    }
+    const share = (v) => `${Math.round(v * 100)}%`;
+    this.text(`Our base ${share(base[0])}`, x, y + 22, { size: 13, color: FRIEND });
+    this.text(`Enemy base ${share(base[1])}`, x + w, y + 22, { size: 13, align: 'right', color: DANGER });
+    const sec = Math.ceil(left);
+    this.text(`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`, x + w / 2, y + 22, { size: 14, weight: 700, align: 'center', color: INK });
+    this.text(`HP ${Math.ceil(health)}`, this.w - 28, 76, { size: 16, weight: 700, align: 'right', color: health < 35 ? DANGER : INK });
+    // A short red edge when something hits us.
+    if (s.hurtAge < 0.4 && !s.crashed) {
+      ctx.shadowBlur = 0; // blurring the whole screen every frame is very slow
+      ctx.shadowColor = 'transparent';
+      ctx.globalAlpha = 1 - s.hurtAge / 0.4;
+      this.redEdge ??= redEdge();
+      ctx.drawImage(this.redEdge, 0, 0, this.w, this.h);
+    }
+    ctx.restore();
   }
 
   valueBox(x, y, w, str, color, align) {
@@ -687,9 +748,15 @@ export class Hud {
   warnings(s) {
     const cx = this.w / 2;
     const cy = this.h / 2;
+    if (s.lane?.over) {
+      const { winner } = s.lane.over;
+      this.text(winner === null ? 'Draw' : winner ? 'You lost' : 'You won', cx, cy - 20, { size: 44, weight: 700, align: 'center' });
+      this.text(`Press ${s.keyNames.respawn} for a new match`, cx, cy + 22, { size: 18, align: 'center' });
+      return;
+    }
     if (s.crashed) {
-      this.text('Crashed', cx, cy - 20, { size: 44, weight: 700, align: 'center' });
-      this.text(`Press ${s.keyNames.respawn} to fly again`, cx, cy + 22, { size: 18, align: 'center' });
+      this.text(s.lane?.shot ? 'Shot down' : 'Crashed', cx, cy - 20, { size: 44, weight: 700, align: 'center' });
+      this.text(s.lane?.wait > 0 ? `Fly again in ${Math.ceil(s.lane.wait)}` : `Press ${s.keyNames.respawn} to fly again`, cx, cy + 22, { size: 18, align: 'center' });
       return;
     }
     let y = cy + 120;

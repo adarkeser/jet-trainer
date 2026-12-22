@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createWorld, WORLD } from './world.js';
+import { createParkourWorld } from './parkour.js';
 import { Jet, Explosion, COCKPIT_LAYER, COCKPIT_VIEW_LAYER, EYE } from './jet.js';
 import { FlightModel, aimInputs, TUNING, applyJetType } from './flight.js';
 import { Bombs, bombGeometry, bombMaterial, BOMBS } from './bombs.js';
@@ -12,6 +13,7 @@ import { Room } from './room.js';
 import { Players } from './players.js';
 import { Targets } from './targets.js';
 import { Bandits } from './bandits.js';
+import { Lane } from './match-view.js';
 import { Gun } from './weapons.js';
 import { Sfx } from './audio.js';
 import { Stats } from './stats.js';
@@ -20,7 +22,8 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 const canvas = document.getElementById('scene');
 // Log depth keeps far surfaces apart. Without it the water flickers over the ground under it.
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
+// ?depth=plain turns it off, only to see on the stats overlay (P) what it costs.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: !/[?&]depth=plain\b/.test(location.search) });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(Math.max(1, innerWidth), Math.max(1, innerHeight), false);
 renderer.info.autoReset = false; // the stats overlay counts every pass of a frame
@@ -28,18 +31,23 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
+const controls = new Controls();
+const query = new URLSearchParams(location.search);
+const mapId = ['island', 'lane', 'parkour'].includes(query.get('map')) ? query.get('map') : controls.config.map || 'island';
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, Math.max(1, innerWidth) / Math.max(1, innerHeight), 0.5, 40000);
-const world = createWorld(scene, renderer);
+const world = mapId === 'parkour' ? createParkourWorld(scene, renderer) : createWorld(scene, renderer);
 const jet = new Jet(scene);
 const explosion = new Explosion(scene);
 const fm = new FlightModel();
-const controls = new Controls();
 const hud = new Hud(document.getElementById('hud'));
 const range = new THREE.Group();
 scene.add(range);
-const targets = new Targets(range, world, controls.config.units);
-const bandits = new Bandits(range, world, targets, jet, controls.config.enemies);
+// The lane game brings its own vehicles and jets. Everywhere else they are for practice.
+const lane = mapId === 'lane' ? new Lane(range, world, jet, controls.config.enemies) : null;
+const targets = lane || new Targets(range, world, controls.config.units);
+const bandits = lane ? null : new Bandits(range, world, targets, jet, controls.config.enemies);
+if (world.noTargets) range.visible = false;
 const gun = new Gun(scene, world);
 const bombs = new Bombs(scene, world, targets);
 jet.mountBombs(bombGeometry(), bombMaterial);
@@ -57,7 +65,7 @@ const sfx = new Sfx();
 const stats = new Stats(renderer);
 const soloScore = { shots: 0, hits: 0, kills: 0 };
 let score = soloScore;
-const fx = { hitAge: 9, killAge: 9, killed: {} };
+const fx = { hitAge: 9, killAge: 9, hurtAge: 9, killed: {} };
 const KILL_NAMES = { jet: 'enemy jet', air: 'drone', tank: 'tank', aa: 'AA gun', cannon: 'field gun', soldier: 'soldier' };
 // Count what was destroyed. Kills within the 1.6 s the message shows add up, so a bomb run reads
 // as one line ("3 soldiers, 1 tank destroyed").
@@ -79,9 +87,14 @@ function killText() {
 const gunPoint = new THREE.Vector3();
 
 // Spawn about 1.6 km from the town, where the tanks and AA are, flying toward it.
+// Custom maps like Parkour provide their own spawn.
 const SPAWN = new THREE.Vector3();
 let spawnHeading = 0;
-{
+const start = lane ? lane.spawn() : world.spawn;
+if (start) {
+  SPAWN.copy(start.position);
+  spawnHeading = start.heading;
+} else {
   const town = world.town ? new THREE.Vector3(world.town.x, 0, world.town.y) : new THREE.Vector3();
   const inward = town.lengthSq() > 1 ? town.clone().negate().normalize() : new THREE.Vector3(0, 0, 1);
   SPAWN.copy(town).addScaledVector(inward, 1600);
@@ -148,8 +161,9 @@ function respawn() {
   placeCamera(1);
 }
 
-function crash() {
+function crash(shot = false) {
   state.crashed = true;
+  lane?.lost(shot);
   controls.buzz(1, 1, 700);
   explosion.start(fm.position);
   jet.hide();
@@ -157,6 +171,21 @@ function crash() {
   sfx.boom();
 }
 
+
+// What the lane game did this frame: sounds, and losing our own jet.
+function laneEvents(events) {
+  for (const e of events) {
+    if (e.type === 'hurt') {
+      if (fx.hurtAge > 0.1) sfx.hurt(); // several guns can hit at once
+      fx.hurtAge = 0;
+      controls.buzz(0.5, 0.7, 120);
+    } else if (e.type === 'down' && e.unit === lane.match.player) {
+      if (!state.crashed) crash(true);
+    } else if (e.type === 'down' || e.type === 'blast' || e.type === 'arrive') {
+      sfx.boom(0.7 * (1 - e.pos.distanceTo(fm.position) / 1800));
+    }
+  }
+}
 
 function pullUpWarning() {
   for (let t = 1; t <= 4; t++) {
@@ -173,17 +202,21 @@ function step(dt) {
     controls.save();
   }
   if (controls.tapped('camera')) state.cameraMode = state.cameraMode === 'chase' ? 'cockpit' : 'chase';
-  if (controls.tapped('respawn')) {
+  const inLane = lane && !room.active;
+  if (controls.tapped('respawn') && !(inLane && state.crashed && lane.wait > 0 && !lane.over)) {
+    if (inLane && lane.over) lane.restart();
     respawn();
     return;
   }
   explosion.update(dt);
-  if (!room.active) {
+  if (inLane) laneEvents(lane.update(dt, state.crashed ? null : fm));
+  else if (!room.active && !world.noTargets) {
     targets.update(dt, fm.position);
     bandits.update(dt, state.crashed ? null : fm);
   }
   fx.hitAge += dt;
   fx.killAge += dt;
+  fx.hurtAge += dt;
   // Weapons: 1 machine gun, 2 bombs, F switches. Only the attack jet has bombs.
   if (controls.tapped('weapon1')) weapon = 'gun';
   if (controls.tapped('weapon2') && isAttack()) weapon = 'bombs';
@@ -256,7 +289,7 @@ function step(dt) {
 
   const ground = Math.max(world.groundHeight(fm.position.x, fm.position.z), 0);
   state.agl = fm.position.y - ground;
-  if (state.agl < 1.3 || (!room.active && targets.collides(fm.position, 6)) || world.insideBuilding(fm.position, 3.5)) {
+  if (state.agl < 1.3 || (!room.active && !world.noTargets && targets.collides(fm.position, 6)) || world.insideBuilding(fm.position, 3.5)) {
     crash();
     return;
   }
@@ -354,7 +387,7 @@ createTuner({ world, graphics });
 const room = new Room(() => {
   score = room.active ? { shots: 0, hits: 0, kills: 0 } : soloScore;
   fx.hitAge = fx.killAge = 9;
-  range.visible = !room.active;
+  range.visible = !room.active && !world.noTargets;
   bombs.targets = room.active ? players : targets;
   if (!room.active && !state.paused) stopFlying();
   respawn();
@@ -379,11 +412,17 @@ document.addEventListener('visibilitychange', () => {
 
 const menu = createMenu(document.getElementById('menu'), controls, {
   room,
+  mapId,
   onFly: () => requestFly(false),
   onPadFly: () => requestFly(true),
   onQuality: (mode) => graphics.setQuality(mode),
-  onUnits: (level) => targets.setUnits(level),
-  onEnemies: (level) => bandits.setLevel(level),
+  onUnits: (level) => { if (!lane) targets.setUnits(level); },
+  onEnemies: (level) => (lane || bandits).setLevel(level),
+  onMap: (nextMap) => {
+    const u = new URL(location.href);
+    u.searchParams.set('map', nextMap);
+    location.href = u.toString();
+  },
   onJetType: (type) => {
     setJetType(type);
     respawn();
@@ -579,7 +618,9 @@ function frame() {
     dt,
     gunPoint,
     room,
-    targetList: room.active ? players.list : targets.list,
+    targetList: room.active ? players.list : lane ? lane.marks : world.noTargets ? [] : targets.list,
+    lane: lane && !room.active ? lane.summary() : null,
+    hurtAge: fx.hurtAge,
     sites: world.sites,
     gun,
     weapon,

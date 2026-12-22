@@ -213,6 +213,7 @@ function presetConfig(id, base = {}) {
     sound: base.sound ?? true,
     showStats: base.showStats ?? false,
     jetType: base.jetType === 'attack' ? 'attack' : 'fighter',
+    map: ['parkour', 'lane'].includes(base.map) ? base.map : 'island',
     spaceFire: true, // saved settings from before Space could fire get it once on load
     quality: base.quality === 'performance' || base.quality === 'high' ? base.quality : DEFAULT_QUALITY,
     qualityChosen: base.qualityChosen ?? false, // true once the player picks a mode themselves

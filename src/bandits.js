@@ -79,7 +79,7 @@ function fly(move, fm, point, out) {
   return out;
 }
 
-class Bandit {
+export class Bandit {
   constructor(home, scene, jet) {
     this.home = home;
     this.fm = new FlightModel(TUNING);
@@ -287,8 +287,10 @@ class Bandit {
 }
 
 export class Bandits {
-  constructor(scene, world, targets, jet, level) {
+  // crew: how many there are and how many come after us at once.
+  constructor(scene, world, targets, jet, level, crew = BANDITS) {
     this.world = world;
+    this.crew = crew;
     this.targets = targets;
     this.setLevel(level);
     this.ghost = new FlightModel(TUNING); // flies the what-ifs
@@ -296,7 +298,7 @@ export class Bandits {
     this.path = Array.from({ length: STEPS }, () => ({ pos: new THREE.Vector3(), dir: new THREE.Vector3(), speed: 0 }));
     this.history = [];
     this.lull = 4;
-    this.flock = Array.from({ length: BANDITS.count }, () => new Bandit(this, scene, jet));
+    this.flock = Array.from({ length: crew.count }, () => new Bandit(this, scene, jet));
     for (const b of this.flock) {
       b.spawn(null);
       targets.list.push(b.target);
@@ -343,7 +345,7 @@ export class Bandits {
     this.lull -= dt;
     const near = seen && this.lull <= 0 ? this.flock.filter((b) => b.target.alive && b.calm <= 0)
       .map((b) => [b.fm.position.distanceTo(seen.pos), b]).filter(([d]) => d < BANDITS.notice)
-      .sort((a, b) => a[0] - b[0]).slice(0, BANDITS.engage).map(([, b]) => b) : [];
+      .sort((a, b) => a[0] - b[0]).slice(0, this.crew.engage).map(([, b]) => b) : [];
     for (const b of this.flock) {
       const t = b.target;
       if (!t.alive) {

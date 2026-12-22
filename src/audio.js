@@ -111,8 +111,15 @@ export class Sfx {
     this.burst(0.4, 420, 0.3);
   }
 
-  boom() {
-    this.burst(2.2, 240, 1);
+  // loud: 0 to 1, less for one far away.
+  boom(loud = 1) {
+    if (loud > 0.03) this.burst(2.2, 240, loud);
+  }
+
+  // Something hit our own jet.
+  hurt() {
+    this.burst(0.09, 2600, 0.35);
+    this.burst(0.16, 220, 0.6);
   }
 
   engine(throttle, boost, kmh, on) {

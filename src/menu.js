@@ -46,7 +46,7 @@ function keyOf(el) {
   return attrs.map((a) => (a.value ? `[${a.name}="${CSS.escape(a.value)}"]` : `[${a.name}]`)).join('');
 }
 
-export function createMenu(root, controls, { room, onFly, onPadFly, onQuality, onJetType, onUnits, onEnemies }) {
+export function createMenu(root, controls, { room, mapId = 'island', onFly, onPadFly, onQuality, onJetType, onMap, onUnits, onEnemies }) {
   let waiting = null; // { action, slot } while rebinding
   let message = '';
   let leaveTimer = 0;
@@ -185,6 +185,23 @@ export function createMenu(root, controls, { room, onFly, onPadFly, onQuality, o
           <div class="room"></div>
           <ol class="steps">
             <li>
+              <h2>Pick your map</h2>
+              <div class="choices" role="radiogroup" aria-label="Map">
+                ${[
+                  ['island', 'Island range', 'Open island with ground targets, drones and enemy jets.'],
+                  ['lane', 'Push the road', 'Help your tanks reach the enemy base. Destroy the guns that block the road. 12 minutes, against bots that shoot back.'],
+                  ['parkour', 'Dusk parkour', 'Continuous loop: fly under 3 bridges, curve through dusk skyscrapers, blast a dark dam tunnel and sweep back.'],
+                ].map(([id, name, sum]) => `
+                  <button class="choice" role="radio" aria-checked="${id === mapId}" data-map="${id}">
+                    <span class="box">${id === mapId ? TICK : ''}</span>
+                    <span class="choice-text">
+                      <span class="choice-name">${name}</span>
+                      <span class="choice-sum">${sum}</span>
+                    </span>
+                  </button>`).join('')}
+              </div>
+            </li>
+            <li>
               <h2>Pick your jet</h2>
               <div class="choices" role="radiogroup" aria-label="Jet">
                 ${Object.entries(JET_TYPES).map(([id, j]) => `
@@ -276,6 +293,12 @@ export function createMenu(root, controls, { room, onFly, onPadFly, onQuality, o
     root.querySelector('.card').scrollTop = scroll;
     if (focused && !root.querySelector('.key.waiting')) root.querySelector(focused)?.focus({ preventScroll: true });
 
+    root.querySelectorAll('[data-map]').forEach((b) => b.addEventListener('click', () => {
+      if (mapId === b.dataset.map) return;
+      c.map = b.dataset.map;
+      controls.save();
+      if (onMap) onMap(c.map);
+    }));
     root.querySelectorAll('[data-jet]').forEach((b) => b.addEventListener('click', () => {
       if (c.jetType === b.dataset.jet) return;
       c.jetType = b.dataset.jet;

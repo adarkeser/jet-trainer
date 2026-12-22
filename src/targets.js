@@ -55,7 +55,7 @@ const paintMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness:
 const steelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.4 });
 
 // Part name: its material and whether it takes shadows. KIND_PARTS lists each kind's parts.
-const PARTS = {
+export const PARTS = {
   drone: { mat: droneMat, receive: false },
   soldier: { mat: soldierMat, receive: false },
   tankHull: { mat: paintMat, receive: true },
@@ -65,7 +65,7 @@ const PARTS = {
   aaBarrels: { mat: steelMat, receive: true },
   cannon: { mat: paintMat, receive: true },
 };
-const KIND_PARTS = {
+export const KIND_PARTS = {
   air: ['drone'],
   soldier: ['soldier'],
   tank: ['tankHull', 'tankTurret'],
@@ -73,7 +73,7 @@ const KIND_PARTS = {
   cannon: ['cannon'],
 };
 
-function partGeometries() {
+export function partGeometries() {
   const olive = '#5b6339';
   const dark = '#2d2f28';
   const aaPaint = '#6b6a52';
@@ -135,7 +135,7 @@ function partGeometries() {
 
 // The invisible frame of a target: the root node plus one node per turning part. userData.parts
 // pairs each batch with the node it follows.
-function frame(kind) {
+export function frame(kind) {
   const g = new THREE.Object3D();
   const parts = KIND_PARTS[kind];
   if (kind === 'tank') {

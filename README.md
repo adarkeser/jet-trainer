@@ -26,6 +26,12 @@ Share the link only with trusted friends. Anyone with the link can join an open 
 
 [PeerJS](https://peerjs.com/) loads on demand from jsDelivr. The public PeerJS server introduces browsers and Google STUN helps them connect. No account, paid relay or game server is required. Some networks block direct connections. Try another host if joining fails. A localhost link only works on the host computer.
 
+## Push the road
+
+Pick **Push the road** under "Pick your map". Your base is the airfield, the enemy's is the military base. Every 32 seconds both sides send four tanks along the road between them. Two posts of three AA guns on each side stop the other side's tanks and shoot at aircraft. Destroy guns and tanks so yours get through: each tank that arrives takes 10% off the enemy base. After 12 minutes the side that did more damage or pushed farther wins. You have 100 HP, which comes back after 6 seconds without a hit. "Enemy jets" in the menu sets how good the enemy fighter is. Solo only for now.
+
+The strip at the top left shows the road: squares are gun posts, ticks are tanks, blue is yours.
+
 ## Trying a drift
 
 Choose Fighter and fly level at about 600 km/h. Hold Left Shift and yaw for half a second (A/D on BF6 default, Q/E on Mouse yaw). The chase camera follows your travel path as the jet turns sideways. Release yaw and keep Shift down to accelerate out. Above 685 km/h, brake off about 50 km/h first, then release the brake (S on BF6 default, Space on Mouse yaw) and immediately press Shift and yaw.
@@ -41,15 +47,17 @@ Above 700 km/h, brake and pitch hard up or down without Shift for a Cobra (Space
 - `src/menu.js`: pause menu (Esc). Rebinding, sensitivity, preset choice.
 - `src/hud.js`: canvas HUD, drawn on the cockpit glass in first person, including the gun sight that fills with heat, the live input monitor at the bottom and a pin over each place that shows only from more than 1 km away (`PLACE_NEAR`).
 - `src/radar.js`: the round radar. It turns with the view and shows enemy jets and other pilots within 3 km, and the way they fly. Farther away they stay at its edge. Drones are not on it. Range and sweep are in `RADAR` at the top.
-- `src/world.js`: island terrain with a per-pixel ground shader (fields, forest floor, rock, snow, beaches), mountain shadows and valley darkening baked at load, height haze that replaces three's fog, sky, soft billboard clouds, rippled water, trees, town. The look's defaults are `DEFAULT_LOOK`.
+- `src/world.js`: island terrain (drawn in pieces, like the trees, so what is behind the camera is skipped) with a per-pixel ground shader (fields, forest floor, rock, snow, beaches), mountain shadows and valley darkening baked at load, height haze that replaces three's fog, sky, soft billboard clouds, rippled water, trees, town. The look's defaults are `DEFAULT_LOOK`.
 - `src/places.js`: the places on the island (town, airfield, military base, industrial area, four villages, radar station): where they go, the leveled ground under them, their buildings and collision boxes.
 - `src/jet.js`: jet model built in code (lofted fuselage, airfoil wings, camo shader), afterburner, crash effect.
 - `src/vapor.js`: the cloud over the wings in hard pulls and the trails behind the wingtips. It grows with speed and pull and builds up over about a second. All of that is in `VAPOR` at the top.
 - `src/weapons.js`: nose cannon. Rate, damage, bullet speed and overheat are in `GUN` at the top.
 - `src/bombs.js`: the attack jet's unguided bombs, blast damage and the impact prediction the HUD shows. Numbers are in `BOMBS` at the top.
 - `src/targets.js`: orange drones flying circles and weaves, and a garrison at every place: tanks (some driving), AA guns that track the jet, field guns and soldiers. Counts per place are in `GARRISON` at the top, one set for each menu setting (Ground units: Few or Many). Ground units beyond 1.5 km (`SEE`) are not drawn, and every part type draws as one instanced batch, so unit counts barely cost draw calls. All respawn after a kill.
-- `src/bandits.js`: the enemy jets in solo play. They fly with our flight model and never shoot. About twice a second each one tries a couple of dozen stick moves in a short simulation and flies the best. How many there are and how often they come after you are in `BANDITS` at the top. How good they are is in `LEVELS`, one set for each menu setting (Enemy jets: Easy, Medium or Hard).
+- `src/bandits.js`: the enemy jets in solo play. They fly with our flight model and never shoot (only the ones in the lane game do). About twice a second each one tries a couple of dozen stick moves in a short simulation and flies the best. How many there are and how often they come after you are in `BANDITS` at the top. How good they are is in `LEVELS`, one set for each menu setting (Enemy jets: Easy, Medium or Hard).
 - `src/audio.js`: procedural gun, hit, explosion and engine sounds (no audio files).
+- `src/match.js`: the rules of the lane game ("Push the road"): waves of tanks, AA posts, bot pilots, damage and who wins. It draws nothing and always moves in steps of 1/60 s. Its numbers are in `RULES`, `TANK`, `AA` and `PILOT` at the top. `src/road.js` finds the road between the two bases.
+- `src/match-view.js`: draws the lane game and connects it to the gun, bombs, HUD and radar.
 - `src/graphics.js`: rendering and the Performance and High modes (bloom, shadow quality, tree and cloud counts, resolution cap).
 - `src/tuner.js`: look tuner, shown only with `?tune` in the address. Sliders for exposure, sun, sky fill, haze and bloom, with a copy button for the values.
 - `src/stats.js`: performance overlay (P): fps, frame, page CPU and GPU time, JS memory, draw calls and GPU object counts.
