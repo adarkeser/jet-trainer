@@ -5,6 +5,7 @@ import { Match, RULES } from './match.js';
 import { EnemyJet, Explosion } from './jet.js';
 import { bombGeometry, bombMaterial } from './bombs.js';
 import { Targets, KIND_PARTS, PARTS, partGeometries, frame } from './targets.js';
+import { dressTanks } from './tanks.js';
 
 // Paint, multiplied over the vehicles' own colors. Ours lean blue, theirs red.
 const TINT = [new THREE.Color(0.75, 1.05, 1.75), new THREE.Color(1.9, 0.8, 0.55)];
@@ -52,6 +53,7 @@ export class Lane {
         this.batches[name] = b;
       }
     }
+    dressTanks(this.batches);
     this.tracers = this.batch(new THREE.BoxGeometry(0.22, 0.22, 1),
       new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), SHELLS);
     this.bombs = this.batch(bombGeometry(), bombMaterial, 16);
@@ -98,11 +100,11 @@ export class Lane {
     return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: ROAD.color, side: THREE.DoubleSide }));
   }
 
-  // Where our jet starts: over the airfield, facing up the road.
-  spawn() {
+  // Where we start: over the airfield, facing up the road. low: for a helicopter.
+  spawn(low = false) {
     const position = this.match.place(150, new THREE.Vector3());
     const ahead = this.match.place(1300, new THREE.Vector3()).sub(position);
-    position.y = Math.max(position.y, 0) + 420;
+    position.y = Math.max(position.y, 0) + (low ? 90 : 420);
     return { position, heading: Math.atan2(-ahead.x, -ahead.z) };
   }
 
@@ -170,7 +172,7 @@ export class Lane {
       seen.add(u.id);
       let t = this.shown.get(u.id);
       if (!t) {
-        t = { unit: u, kind: u.kind, friend: u.team === 0, radius: u.radius, mesh: frame(u.kind), pos: u.pos, vel: u.vel };
+        t = { unit: u, kind: u.kind, friend: u.team === 0, radius: u.radius, mesh: frame(u.kind, u.team ? 'viper' : 'boar'), pos: u.pos, vel: u.vel };
         this.shown.set(u.id, t);
       }
       t.alive = true;

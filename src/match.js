@@ -40,6 +40,7 @@ export const AA = {
 export const PILOT = {
   health: 100, radius: 5,
   mend: 6, mendAfter: 6, // health per second, once nothing has hit it for this many seconds
+  armor: { heli: 2.2, scout: 1.5 }, // helicopters are slow and low, so a hit costs them this many times less
 };
 // Enemy fighters shoot when their nose is on you. aim: radians. The rest is per menu level.
 const HUNTER = { range: 850, aim: 0.05, rate: 9, shell: 1000, spread: 0.008, damage: { easy: 3, medium: 4, hard: 5 } };
@@ -316,12 +317,13 @@ export class Match {
     p.quat.copy(fm.quaternion);
     p.vel.copy(fm.velDir).multiplyScalar(fm.speed);
     p.speed = fm.speed;
+    p.armor = PILOT.armor[fm.type] || 1;
   }
 
   // Returns true when this destroys it.
   damage(unit, amount) {
     if (!unit.alive || this.over) return false;
-    unit.health -= amount;
+    unit.health -= amount / (unit.armor || 1);
     unit.calm = 0;
     if (unit.bot) unit.bot.target.health = unit.health; // so it knows it was hit, and dodges
     if (unit === this.player) this.events.push({ type: 'hurt', amount });

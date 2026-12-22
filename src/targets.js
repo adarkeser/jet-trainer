@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Explosion } from './jet.js';
 import { WORLD, coloredMerge } from './world.js';
 import { pointInSite, siteDistance } from './places.js';
+import { TANKS, dressTanks } from './tanks.js';
 
 const DRONES = 20;
 // Ground units per site, for the two settings in the menu. "open" is open country, away from
@@ -58,8 +59,10 @@ const steelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness:
 export const PARTS = {
   drone: { mat: droneMat, receive: false },
   soldier: { mat: soldierMat, receive: false },
-  tankHull: { mat: paintMat, receive: true },
-  tankTurret: { mat: paintMat, receive: true },
+  boarHull: { mat: paintMat, receive: true },
+  boarTurret: { mat: paintMat, receive: true },
+  viperHull: { mat: paintMat, receive: true },
+  viperTurret: { mat: paintMat, receive: true },
   aaBase: { mat: paintMat, receive: true },
   aaBody: { mat: paintMat, receive: true },
   aaBarrels: { mat: steelMat, receive: true },
@@ -68,7 +71,7 @@ export const PARTS = {
 export const KIND_PARTS = {
   air: ['drone'],
   soldier: ['soldier'],
-  tank: ['tankHull', 'tankTurret'],
+  tank: ['boarHull', 'boarTurret', 'viperHull', 'viperTurret'],
   aa: ['aaBase', 'aaBody', 'aaBarrels'],
   cannon: ['cannon'],
 };
@@ -83,6 +86,16 @@ export function partGeometries() {
   const orange = '#e8562a';
   const white = '#f2f0ea';
   const tan = '#c2a878';
+  // The boxy tank that stands in until the real ones are loaded.
+  const tankHull = coloredMerge([
+    [new THREE.BoxGeometry(3.4, 1.0, 6.6).translate(0, 1.0, 0), olive],
+    [new THREE.BoxGeometry(0.8, 0.95, 7).translate(-1.65, 0.5, 0), dark],
+    [new THREE.BoxGeometry(0.8, 0.95, 7).translate(1.65, 0.5, 0), dark],
+  ]);
+  const tankTurret = coloredMerge([
+    [new THREE.BoxGeometry(2.3, 0.75, 3).translate(0, 0.38, 0), olive],
+    [new THREE.CylinderGeometry(0.1, 0.12, 4.4).rotateX(Math.PI / 2).translate(0, 0.4, -3.6), dark],
+  ]);
   return {
     // Drone: body, nose, wings, tips, fin, tail.
     drone: coloredMerge([
@@ -106,15 +119,10 @@ export function partGeometries() {
       [new THREE.SphereGeometry(0.15, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 1.64, 0), '#5a4f3c'],
       [new THREE.BoxGeometry(0.06, 0.08, 0.85).translate(0.18, 1.12, -0.35), '#232421'],
     ]).scale(1.5, 1.5, 1.5),
-    tankHull: coloredMerge([
-      [new THREE.BoxGeometry(3.4, 1.0, 6.6).translate(0, 1.0, 0), olive],
-      [new THREE.BoxGeometry(0.8, 0.95, 7).translate(-1.65, 0.5, 0), dark],
-      [new THREE.BoxGeometry(0.8, 0.95, 7).translate(1.65, 0.5, 0), dark],
-    ]),
-    tankTurret: coloredMerge([
-      [new THREE.BoxGeometry(2.3, 0.75, 3).translate(0, 0.38, 0), olive],
-      [new THREE.CylinderGeometry(0.1, 0.12, 4.4).rotateX(Math.PI / 2).translate(0, 0.4, -3.6), dark],
-    ]),
+    boarHull: tankHull,
+    boarTurret: tankTurret,
+    viperHull: tankHull,
+    viperTurret: tankTurret,
     aaBase: coloredMerge([[new THREE.BoxGeometry(3.2, 0.6, 3.2).translate(0, 0.3, 0), aaPaint]]),
     aaBody: coloredMerge([[new THREE.BoxGeometry(1.7, 1.3, 1.7).translate(0, 0.65, 0), aaPaint]]),
     aaBarrels: coloredMerge([-1, 1].map((side) =>
@@ -134,16 +142,16 @@ export function partGeometries() {
 }
 
 // The invisible frame of a target: the root node plus one node per turning part. userData.parts
-// pairs each batch with the node it follows.
-export function frame(kind) {
+// pairs each batch with the node it follows. tank: which tank it is.
+export function frame(kind, tank = Math.random() < 0.5 ? 'boar' : 'viper') {
   const g = new THREE.Object3D();
   const parts = KIND_PARTS[kind];
   if (kind === 'tank') {
     const turret = new THREE.Object3D();
-    turret.position.y = 1.5;
+    turret.position.set(...TANKS[tank]);
     g.add(turret);
     g.userData.turret = turret;
-    g.userData.parts = [[parts[0], g], [parts[1], turret]];
+    g.userData.parts = [[tank + 'Hull', g], [tank + 'Turret', turret]];
   } else if (kind === 'aa') {
     const mount = new THREE.Object3D();
     mount.position.y = 0.6;
@@ -187,6 +195,7 @@ export class Targets {
         this.batches[name] = b;
       }
     }
+    dressTanks(this.batches);
     this.add('air', DRONES);
     this.setUnits(units);
   }
@@ -240,6 +249,12 @@ export class Targets {
   groundSpot(out, t) {
     const r = Math.random;
     const site = t.site;
+    // In the city they stand on the green strip of the avenues, out of the traffic.
+    const free = (site?.city?.posts || []).filter((o) => o !== t.post && !this.list.some((u) => u !== t && u.post === o));
+    if (free.length) {
+      t.post = free[Math.floor(r() * free.length)];
+      return out.set(t.post.x, this.groundHeight(t.post.x, t.post.z), t.post.z);
+    }
     for (let i = 0; i < 300; i++) {
       if (site) pointInSite(site, r, out);
       else out.set((r() * 2 - 1) * (WORLD.bound - 400), 0, (r() * 2 - 1) * (WORLD.bound - 400));
@@ -294,12 +309,23 @@ export class Targets {
     } else {
       t.start = this.groundSpot(t.start || new THREE.Vector3(), t);
     }
-    t.heading = Math.random() * Math.PI * 2;
+    t.heading = t.post ? t.post.heading + (Math.random() < 0.5 ? Math.PI : 0) : Math.random() * Math.PI * 2;
     t.dirX = -Math.sin(t.heading);
     t.dirZ = -Math.cos(t.heading);
     // Some tanks and soldiers patrol back and forth, the rest and the AA guns stand still.
     const end = this.groundHeight(t.start.x + t.dirX * t.drive, t.start.z + t.dirZ * t.drive);
     t.patrol = t.drive && !t.roofY && Math.random() < t.driveChance && end > 4 ? t.drive : 0;
+    // A patrol ends before the first building.
+    if (t.patrol && this.world.insideBuilding) {
+      let far = 0;
+      while (far < t.patrol && !this.world.insideBuilding(_a.set(t.start.x + t.dirX * (far + 5), t.start.y + 3, t.start.z + t.dirZ * (far + 5)), t.kind === 'tank' ? 8 : 1.5)) far += 5;
+      t.patrol = far > 15 ? Math.min(t.patrol, far) : 0;
+    }
+    if (t.post && t.patrol) {
+      t.patrol = t.post.long;
+      t.start.x -= t.dirX * t.patrol * 0.5;
+      t.start.z -= t.dirZ * t.patrol * 0.5;
+    }
     t.s = 0;
     t.sDir = 1;
     if (t.kind === 'tank') t.mesh.userData.turret.rotation.y = (Math.random() - 0.5) * 2;
@@ -328,9 +354,13 @@ export class Targets {
     t.weave = r() < 0.5 ? 0 : 40 + r() * 90;
     t.k = 1 + Math.floor(r() * 3);
     let ground = 0;
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      ground = Math.max(ground, this.groundHeight(t.cx + Math.cos(a) * t.R, t.cz + Math.sin(a) * t.R));
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const x = t.cx + Math.cos(a) * t.R;
+      const z = t.cz + Math.sin(a) * t.R;
+      // Over the city they stay above the towers.
+      const city = (this.world.sites || []).find((s) => s.kind === 'town' && siteDistance(s, x, z) < 60);
+      ground = Math.max(ground, this.groundHeight(x, z) + (city ? this.world.tallest - 120 : 0));
     }
     t.alt = Math.max(250 + r() * 850, ground + 150 + t.weave);
     t.speed = 90 + r() * 50; // m/s, about 320 to 500 km/h
