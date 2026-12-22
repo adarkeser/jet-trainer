@@ -1,3 +1,4 @@
+import { anySkin } from './skins.js';
 import { Track, TRACK } from './track.js';
 
 // PeerJS handles introductions only. Match traffic goes directly to the host.
@@ -124,6 +125,14 @@ export class Room {
     }
   }
 
+  // The paint of the jet we fly, for the others to see. Older open pages ignore it.
+  setSkin(skin) {
+    this.skin = skin;
+    if (!this.active) return;
+    this.pilots[this.id].skin = skin;
+    if (this.id) this.channels.get(0)?.send({ name: this.name, skin });
+  }
+
   roster() { return this.pilots.filter(Boolean).map(p => p.name).join(', '); }
 
   close(status) {
@@ -197,6 +206,7 @@ export class Room {
             } else if (Array.isArray(msg) && msg.length === 3) this.hit(slot, ...msg);
             else if (typeof msg?.name === 'string') {
               this.pilots[slot].name = cleanName(msg.name) || this.pilots[slot].name;
+              this.pilots[slot].skin = anySkin(msg.skin);
               this.render();
             }
           });
@@ -211,7 +221,7 @@ export class Room {
       peer.on('open', () => {
         if (this.peer !== peer) return;
         if (!host) {
-          this.pilots = [this.pilot(this.name), null, null];
+          this.pilots = [{ ...this.pilot(this.name), skin: this.skin }, null, null];
           this.ready(0);
           return;
         }
@@ -224,7 +234,7 @@ export class Room {
         };
         c.on('error', lost);
         c.on('close', lost);
-        c.on('open', () => c.send({ name: this.name }));
+        c.on('open', () => c.send({ name: this.name, skin: this.skin }));
         c.on('data', msg => {
           if (this.peer !== peer || ![1, 2].includes(msg?.id) || !Number.isInteger(msg.n) || !Array.isArray(msg.players) ||
               msg.players.length !== 3 || !msg.players[msg.id] || !msg.players[0] ||

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 
 export function surfaceMap(geometry, attack, tail) {
-  const { span, rootLE, rootChord, tipLE, tipChord } = geometry.userData;
+  const { span, rootLE, rootChord, tipLE, tipChord, cuts } = geometry.userData;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = tail ? 512 : 1024;
   const ctx = canvas.getContext('2d');
@@ -85,17 +85,52 @@ export function surfaceMap(geometry, attack, tail) {
     strip(lead, 0, span, 0.37, 0.023, '#656a70');
     strip(lead, 0, span, 0.41, 0.01, '#74787a');
   }
+  // Follow the real panel boundaries on the fighter. The delta and single fin have painted seams.
   const hinge = x => aft(x) - (tail ? 0.57 : 0.96 - x * 0.085);
-  strip(hinge, 0, span, 0, 0.042, ink);
-  strip(hinge, 0, span, 0.056, 0.025, '#93999e');
-  for (const x of [span * 0.26, span * 0.58, span * 0.91]) {
-    path([[x, hinge(x)], [x, aft(x)]], ink, 0.04);
-    path([[x, lead(x)], [x, hinge(x)]], '#b6bdc2', 0.012);
+  const seam = x => ({ x, front: lead(x), back: aft(x), z: hinge(x) });
+  const joints = cuts ?? [seam(0), seam(span)];
+  for (let i = 1; i < joints.length; i++) {
+    const a = joints[i - 1], b = joints[i];
+    const line = x => a.z + (b.z - a.z) * (x - a.x) / (b.x - a.x);
+    if (cuts) path([[a.x, a.z], [b.x, b.z], [b.x, b.back], [a.x, a.back]], '#d7dadd');
+    strip(line, a.x, b.x, 0, 0.042, ink);
+    strip(line, a.x, b.x, 0.056, 0.025, '#93999e');
+    for (let x = a.x; x < b.x; x += 0.085) {
+      ctx.fillStyle = '#69717a';
+      ctx.fillRect(x, line(x) - 0.062, 0.024, 0.024);
+    }
   }
-  for (let x = 0; x < span; x += 0.085) {
-    ctx.fillStyle = '#69717a';
-    ctx.fillRect(x, hinge(x) - 0.062, 0.024, 0.024);
+  const ribs = cuts ?? [span * 0.26, span * 0.58, span * 0.91].map(seam);
+  for (const { x, front, back, z } of ribs) {
+    path([[x, z], [x, back]], ink, 0.04);
+    path([[x, front], [x, z]], '#b6bdc2', 0.012);
   }
+  return paintMap(canvas);
+}
+
+// Dark edge strips wrap the clipped tips and follow the crank in the trailing edge.
+export function stabilatorMap(sections) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(102.4, 102.4);
+  ctx.translate(0.25, 2.25);
+  ctx.fillStyle = '#edf0f1';
+  ctx.fillRect(-0.25, -2.25, 5, 5);
+  ctx.beginPath();
+  for (const [x, z] of sections) ctx.lineTo(x, z);
+  for (let i = sections.length - 1; i >= 0; i--) ctx.lineTo(sections[i][0], sections[i][2]);
+  ctx.closePath();
+  ctx.lineJoin = 'bevel';
+  for (const [width, color] of [[0.46, '#69737c'], [0.39, '#abb3b8'], [0.34, '#757e87']]) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+  return paintMap(canvas);
+}
+
+function paintMap(canvas) {
   const map = new THREE.CanvasTexture(canvas);
   map.flipY = false;
   map.anisotropy = 4;

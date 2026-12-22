@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { createWorld, WORLD } from './world.js';
 import { createParkourWorld } from './parkour.js';
+import { loadStealth } from './stealth.js';
+import { loadCraft } from './craft.js';
 import { Jet, Explosion, COCKPIT_LAYER, COCKPIT_VIEW_LAYER, EYE } from './jet.js';
 import { FlightModel, aimInputs, TUNING, applyJetType } from './flight.js';
 import { Bombs, bombGeometry, bombMaterial, BOMBS } from './bombs.js';
@@ -37,7 +39,8 @@ const mapId = ['island', 'lane', 'parkour'].includes(query.get('map')) ? query.g
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, Math.max(1, innerWidth) / Math.max(1, innerHeight), 0.5, 40000);
 const world = mapId === 'parkour' ? createParkourWorld(scene, renderer) : createWorld(scene, renderer);
-const jet = new Jet(scene);
+// ?jet=old shows the older jets built in code, to compare.
+const jet = new Jet(scene, ...(query.get('jet') === 'old' ? [] : await Promise.all([loadStealth(), loadCraft('rook')])));
 const explosion = new Explosion(scene);
 const fm = new FlightModel();
 const hud = new Hud(document.getElementById('hud'));
@@ -394,6 +397,8 @@ const room = new Room(() => {
 }, () => {
   if (!state.crashed) crash();
 });
+const flownSkin = () => (isAttack() ? controls.config.attackSkin : controls.config.skin);
+room.setSkin(flownSkin());
 const players = new Players(scene, room, jet);
 
 // What the other pilots get about our jet. room.js lists the fields. A hidden tab stops
@@ -423,8 +428,14 @@ const menu = createMenu(document.getElementById('menu'), controls, {
     u.searchParams.set('map', nextMap);
     location.href = u.toString();
   },
+  onSkin: (skin) => {
+    if (isAttack()) jet.setAttackSkin(skin);
+    else jet.setSkin(skin);
+    room.setSkin(skin);
+  },
   onJetType: (type) => {
     setJetType(type);
+    room.setSkin(flownSkin());
     respawn();
   },
 });
@@ -654,6 +665,8 @@ function frame() {
 }
 
 setJetType(controls.config.jetType);
+jet.setSkin(controls.config.skin);
+jet.setAttackSkin(controls.config.attackSkin);
 respawn();
 state.agl = fm.position.y - Math.max(world.groundHeight(fm.position.x, fm.position.z), 0);
 menu.show(true);

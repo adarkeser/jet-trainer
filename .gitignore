@@ -1,2 +1,5 @@
 .DS_Store
 CLAUDE.md
+models/stealth/*.blend
+models/stealth/*.png
+models/stealth/stealth-jet.glb

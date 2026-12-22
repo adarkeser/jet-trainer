@@ -103,7 +103,7 @@ h1 {
 .line { display: flex; align-items: center; min-height: 32px; font-size: 14px; }
 .what { white-space: nowrap; }
 .dots { flex: 1; min-width: 16px; margin: 0 8px; border-bottom: 2px dotted var(--rule); transform: translateY(5px); }
-.set { display: flex; align-items: center; gap: 6px; }
+.set { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .num { font-family: var(--mono); font-size: 13px; min-width: 34px; text-align: right; }
 
 /* Choices with pencil ticks */

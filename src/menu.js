@@ -1,5 +1,6 @@
 // Pause menu, drawn as a preflight card on a pilot's kneeboard.
 import { ACTIONS, PRESETS, keyLabel, padLabel } from './controls.js';
+import { PAINTS, SKINS } from './skins.js';
 import { JET_TYPES } from './flight.js';
 import { DualSenseHID } from './dualsense.js';
 
@@ -46,7 +47,7 @@ function keyOf(el) {
   return attrs.map((a) => (a.value ? `[${a.name}="${CSS.escape(a.value)}"]` : `[${a.name}]`)).join('');
 }
 
-export function createMenu(root, controls, { room, mapId = 'island', onFly, onPadFly, onQuality, onJetType, onMap, onUnits, onEnemies }) {
+export function createMenu(root, controls, { room, mapId = 'island', onFly, onPadFly, onQuality, onJetType, onSkin, onMap, onUnits, onEnemies }) {
   let waiting = null; // { action, slot } while rebinding
   let message = '';
   let leaveTimer = 0;
@@ -94,6 +95,8 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
     controls.padCapture = null;
   }
 
+  // Each jet remembers its own paint.
+  const skinKey = () => (controls.config.jetType === 'attack' ? 'attackSkin' : 'skin');
   const line = (what, set, forId = '') =>
     `<div class="line">${forId ? `<label class="what" for="${forId}">${what}</label>` : `<span class="what">${what}</span>`}<span class="dots"></span><span class="set">${set}</span></div>`;
 
@@ -213,6 +216,7 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
                     </span>
                   </button>`).join('')}
               </div>
+              ${line('Paint', (c.jetType === 'attack' ? PAINTS : SKINS).map(([v, label]) => `<button class="pick" data-skin="${v}" aria-pressed="${c[skinKey()] === v}">${label}</button>`).join(''))}
             </li>
             <li>
               <h2>Pick your controls</h2>
@@ -304,6 +308,13 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
       c.jetType = b.dataset.jet;
       controls.save();
       onJetType(c.jetType);
+      render();
+    }));
+    root.querySelectorAll('[data-skin]').forEach((b) => b.addEventListener('click', () => {
+      if (c[skinKey()] === b.dataset.skin) return;
+      c[skinKey()] = b.dataset.skin;
+      controls.save();
+      onSkin(c[skinKey()]);
       render();
     }));
     root.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {

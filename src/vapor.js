@@ -23,7 +23,9 @@ export const VAPOR = {
 // Where the air breaks away on each jet, in meters from its middle (forward is -z).
 // root: start of the thick cloud. edge: the wing's leading edge, from the body to the tip.
 const SHAPES = {
-  fighter: { root: [1.5, 0.42, -4.7], edge: [[2.3, -2.3], [7, 1.1]], chord: [6.2, 1.8], back: [-2.4, 4.5] },
+  fighter: { root: [1.5, 0.42, -4.7], edge: [[2.3, -2.3], [7.6, 0.6]], chord: [6.2, 2.1], back: [-2.4, 4.5] },
+  stealth: { root: [1.6, 0.42, -4.1], edge: [[2.3, -2.1], [7.6, 2.5]], chord: [7.2, 1.7], back: [-2.0, 4.5] },
+  rook: { root: [1.0, 0.6, -2.6], edge: [[1.6, -1.6], [7.6, -0.4]], chord: [4.1, 2.1], back: [-1.8, 3] },
   attack: { root: [1.35, 0.45, -3.4], edge: [[2, -1.2], [6.5, 3.9]], chord: [6.4, 1.8], back: [-1, 5] },
 };
 

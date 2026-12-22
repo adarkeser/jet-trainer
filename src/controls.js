@@ -1,4 +1,5 @@
 // Input: key bindings, mouse handling and the control presets.
+import { knownPaint, knownSkin } from './skins.js';
 import { DualSenseHID } from './dualsense.js';
 
 export const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
@@ -213,6 +214,8 @@ function presetConfig(id, base = {}) {
     sound: base.sound ?? true,
     showStats: base.showStats ?? false,
     jetType: base.jetType === 'attack' ? 'attack' : 'fighter',
+    skin: knownSkin(base.skin), // paint of the stealth jet
+    attackSkin: knownPaint(base.attackSkin), // paint of the attack jet
     map: ['parkour', 'lane'].includes(base.map) ? base.map : 'island',
     spaceFire: true, // saved settings from before Space could fire get it once on load
     quality: base.quality === 'performance' || base.quality === 'high' ? base.quality : DEFAULT_QUALITY,

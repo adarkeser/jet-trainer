@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { COCKPIT_LAYER, COCKPIT_VIEW_LAYER, Explosion } from './jet.js';
+import { paintWith } from './stealth.js';
+import { knownPaint, knownSkin } from './skins.js';
+import { paintCraft } from './craft.js';
 import { Targets } from './targets.js';
 
 // Reuse the range's hit tests. Only the host awards points. Movement comes from track.js.
@@ -35,7 +38,7 @@ export class Players {
       if (!t) {
         const mesh = new THREE.Group();
         this.scene.add(mesh);
-        t = { mesh, slot, pos: mesh.position, kind: 'air', radius: 6, models: [],
+        t = { mesh, slot, pos: mesh.position, kind: 'air', radius: 6, models: [], paints: [],
           fx: new Explosion(this.scene) };
         this.list.push(t);
       }
@@ -48,11 +51,18 @@ export class Players {
         model.traverse(o => {
           if (o.layers.isEnabled(COCKPIT_VIEW_LAYER)) o.visible = false;
           if (o.layers.isEnabled(COCKPIT_LAYER)) o.layers.set(0);
+          if (source.paint && o.material === source.paint) o.material = t.paints[type] ??= (source.gray || source.paint).clone();
         });
         t.models[type] = model;
         t.mesh.add(model);
       }
       t.models.forEach((model, i) => { model.visible = i === type; });
+      const paint = t.paints[type];
+      const skin = type ? knownPaint(p.skin) : knownSkin(p.skin);
+      if (paint && paint.userData.skin !== skin) {
+        if (type) paintCraft(paint, 'rook', skin);
+        else paintWith(paint, skin);
+      }
       tracks[slot].draw(now, t.pos, t.mesh.quaternion);
       t.key = p.key;
       t.name = p.name;
