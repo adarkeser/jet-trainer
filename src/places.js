@@ -1,8 +1,9 @@
-// Places on the island besides the open land: the town, an airfield, a military base, an
+// Places on the island besides the open land: the city (city.js), an airfield, a military base, an
 // industrial area, villages and a radar station. Each site gets leveled ground, packed-dirt
 // color, buildings drawn in shared batches, and collision boxes grouped per site.
 import * as THREE from 'three';
 import { coloredMerge } from './world.js';
+import { CITY, buildCity, planCity } from './city.js';
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -12,7 +13,7 @@ const smooth = (a, b, x) => {
 // r: footprint radius. fall: how far the leveled ground blends back into the hills.
 // pave: how strongly the ground turns to packed dirt.
 const KINDS = {
-  town: { r: 480, fall: 140, pave: 0.45 },
+  town: { r: 480, fall: 140, pave: 0.45 }, // the spot is chosen with this size, then it grows to CITY.r
   airfield: { hl: 900, hw: 170, fall: 160, pave: 0.7 },
   base: { r: 230, fall: 110, pave: 0.85 },
   industrial: { r: 260, fall: 110, pave: 0.85 },
@@ -109,6 +110,10 @@ export function planSites(groundHeight, rand, bound) {
     if (h > 180 && h < 520 && clear(s, 200) && (!top || h > top.h)) top = Object.assign(s, { h: h - 1 });
   }
   if (top) sites.push(top);
+
+  // The city is wider than the town these spots were chosen around, so nothing else had to move.
+  const town = sites.find((s) => s.kind === 'town');
+  if (town) town.city = planCity(Object.assign(town, { r: CITY.r, fall: CITY.fall }));
   return sites;
 }
 
@@ -151,7 +156,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 // Build every site's buildings. Returns collision sets (one bounding box per site around its
 // building boxes) and the flat rooftops soldiers can stand on.
-export function buildPlaces(scene, sites, { groundHeight, lightAt, rand }) {
+export function buildPlaces(scene, sites, { groundHeight, lightAt, rand, time }) {
   const lambert = () => new THREE.MeshLambertMaterial({ color: '#ffffff' });
   const batch = (geo, max) => {
     const mesh = new THREE.InstancedMesh(geo, lambert(), max);
@@ -230,22 +235,11 @@ export function buildPlaces(scene, sites, { groundHeight, lightAt, rand }) {
     };
 
     if (s.kind === 'town') {
-      const walls = ['#b9b4aa', '#9a9690', '#c7c1b3', '#8b8f94', '#a59b8a', '#d1cbbd'].map(col);
-      const roofColors = ['#7a3b2e', '#5d4a3f', '#6b6f73'].map(col);
-      for (let gx = -12; gx <= 12; gx++) {
-        for (let gz = -12; gz <= 12; gz++) {
-          const d = Math.hypot(gx, gz) / 12;
-          if (d > 1 || rand() < d * 0.7 || gx % 4 === 0 || gz % 5 === 0) continue;
-          const house = d > 0.45 && rand() < 0.7;
-          const sx = 14 + rand() * 12;
-          const sz = 14 + rand() * 12;
-          const sy = house ? 7 + rand() * 4 : 8 + (1 - d) * (15 + rand() * 45);
-          building(gx * 38 + (rand() - 0.5) * 8, gz * 38 + (rand() - 0.5) * 8, sx, sy, sz, walls[Math.floor(rand() * walls.length)], {
-            rot: (rand() - 0.5) * 0.1,
-            roof: house ? roofColors[Math.floor(rand() * roofColors.length)] : null,
-          });
-        }
-      }
+      sets.pop(); // the city has a set for every block
+      sets.push(...s.city.sets);
+      rooftops.push(...s.city.rooftops);
+      buildCity(scene, s.city, { lightAt, time });
+      continue;
     }
 
     if (s.kind === 'village') {

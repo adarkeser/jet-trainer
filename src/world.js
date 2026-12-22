@@ -36,7 +36,7 @@ function valueNoise(x, z, seed) {
   return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
 }
 
-function fbm(x, z, octaves, seed) {
+export function fbm(x, z, octaves, seed) {
   let sum = 0;
   let amp = 0.5;
   let freq = 1;
@@ -50,7 +50,7 @@ function fbm(x, z, octaves, seed) {
   return sum / norm;
 }
 
-const smoothstep = (a, b, x) => {
+export const smoothstep = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
@@ -69,7 +69,7 @@ function terrainHeightRaw(x, z) {
 // Where forests grow. Used for both tree placement and the darker forest floor.
 const forestAt = (x, z) => fbm(x / 700, z / 700, 2, 99);
 
-function mulberry32(seed) {
+export function mulberry32(seed) {
   return () => {
     seed |= 0;
     seed = (seed + 0x6d2b79f5) | 0;
@@ -79,7 +79,7 @@ function mulberry32(seed) {
   };
 }
 
-const GLSL_NOISE = /* glsl */ `
+export const GLSL_NOISE = /* glsl */ `
 float wHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -104,9 +104,9 @@ float wFbm(vec2 p) {
 
 // Low evening-ish sun: long shadows give the land depth.
 export const SUN_DIR = new THREE.Vector3(-0.55, 0.42, 0.45).normalize();
-const SUN_GLOW = new THREE.Color('#ffd9a8');
-const v3 = (v) => `vec3(${v.x.toFixed(4)}, ${v.y.toFixed(4)}, ${v.z.toFixed(4)})`;
-const c3 = (c) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
+export const SUN_GLOW = new THREE.Color('#ffd9a8');
+export const v3 = (v) => `vec3(${v.x.toFixed(4)}, ${v.y.toFixed(4)}, ${v.z.toFixed(4)})`;
+export const c3 = (c) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
 
 // The look, dialed in with the ?tune panel. scene.fog carries haze color, density (near) and falloff (far).
 export const DEFAULT_LOOK = {
@@ -123,7 +123,7 @@ export const DEFAULT_LOOK = {
 };
 
 // Height haze: thick low down, thinner with altitude, warmer toward the sun.
-const hazeGlsl = (color, density, falloff) => /* glsl */ `
+export const hazeGlsl = (color, density, falloff) => /* glsl */ `
 vec3 hazeMix(vec3 col, vec3 wp) {
   vec3 ray = wp - cameraPosition;
   float dist = length(ray);
@@ -418,7 +418,7 @@ function cloudTexture(rand) {
   return tex;
 }
 
-function cloudLayer(scene, rand, look, haze, groundHeight) {
+export function cloudLayer(scene, rand, look, haze, groundHeight) {
   if (typeof document === 'undefined') return null; // headless tests
   const max = 1200;
   const material = new THREE.ShaderMaterial({
@@ -734,11 +734,20 @@ export function createWorld(scene, renderer) {
   geo.computeVertexNormals();
   const { sunVis, openSky } = bakeLight(heights);
   const bake = new Float32Array(pos.count * 2);
+  // The towers' shadows reach far past the city. Inside it city.js draws them, and sharper.
+  const city = sites.find((s) => s.kind === 'town')?.city;
+  const cityShade = (x, y, z) => {
+    if (Math.hypot(x - city.site.x, z - city.site.z) < city.site.r - 40) return 1;
+    let sun = 0;
+    for (const a of [-9, 0, 9]) for (const b of [-9, 0, 9]) sun += city.shade.sunAt(x + a, y, z + b);
+    return 0.35 + (0.65 * sun) / 9;
+  };
   for (let i = 0; i < pos.count; i++) {
     const g = gridIndex[i];
     // Broad patches of cloud shade break up the direct sunlight across the island.
     const shade = smoothstep(0.42, 0.66, fbm(pos.getX(i) / 960, pos.getZ(i) / 960, 3, 724));
     sunVis[g] *= 1 - shade * 0.58;
+    if (city) sunVis[g] *= cityShade(pos.getX(i), pos.getY(i), pos.getZ(i));
     bake[i * 2] = sunVis[g];
     bake[i * 2 + 1] = openSky[g];
   }
@@ -818,7 +827,7 @@ export function createWorld(scene, renderer) {
   leafy.plant(scene, treeMat);
 
   // Town, airfield, base, industrial area, villages and radar station.
-  const { sets, rooftops } = buildPlaces(scene, sites, { groundHeight, lightAt, rand });
+  const { sets, rooftops } = buildPlaces(scene, sites, { groundHeight, lightAt, rand, time });
   const townSite = sites.find((x) => x.kind === 'town');
   const town = townSite ? new THREE.Vector2(townSite.x, townSite.z) : null;
 
@@ -910,6 +919,8 @@ export function createWorld(scene, renderer) {
     buildingHit,
     insideBuilding,
     rooftops, // flat roofs soldiers can stand on
+    tallest: townSite?.city?.tallest, // m above the ground, the highest thing anywhere
+    skyline: townSite?.city?.skyline, // { x, z, r, top }: enemy jets like to stay above this
     sites,
     sun,
     look,
