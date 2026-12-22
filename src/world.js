@@ -549,6 +549,79 @@ export function coloredMerge(parts) {
   return mergeGeometries(geos);
 }
 
+// The island is drawn in square pieces, so the ones behind the camera are skipped.
+const PIECES = { terrain: 12, trees: 10 }; // per side
+
+// Every piece shares the full island's vertices and only lists its own triangles.
+function addTerrain(scene, geo, material) {
+  const side = N / PIECES.terrain;
+  const { index } = geo;
+  const position = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let pz = 0; pz < PIECES.terrain; pz++) {
+    for (let px = 0; px < PIECES.terrain; px++) {
+      const list = new Uint32Array(side * side * 6);
+      const box = new THREE.Box3();
+      let n = 0;
+      for (let iz = pz * side; iz < (pz + 1) * side; iz++) {
+        const from = (iz * N + px * side) * 6; // PlaneGeometry lists its cells row by row
+        for (let i = from; i < from + side * 6; i++) {
+          list[n++] = index.getX(i);
+          box.expandByPoint(v.fromBufferAttribute(position, index.getX(i)));
+        }
+      }
+      const piece = new THREE.BufferGeometry();
+      for (const [name, attribute] of Object.entries(geo.attributes)) piece.setAttribute(name, attribute);
+      piece.setIndex(new THREE.BufferAttribute(list, 1));
+      piece.boundingBox = box;
+      piece.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+      const mesh = new THREE.Mesh(piece, material);
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+    }
+  }
+}
+
+// One kind of tree. Trees keep the order they were planted in, so showing the first half of
+// them picks the same trees as before they were split into pieces.
+class Forest {
+  constructor(geometry, max) {
+    this.geometry = geometry;
+    this.count = max; // how many it can hold
+    this.pieces = new Map();
+  }
+
+  add(order, matrix, color) {
+    const k = PIECES.trees / S;
+    const key = Math.floor((matrix.elements[14] + HALF) * k) * PIECES.trees + Math.floor((matrix.elements[12] + HALF) * k);
+    if (!this.pieces.has(key)) this.pieces.set(key, []);
+    this.pieces.get(key).push({ order, matrix: matrix.clone(), color: color.clone() });
+  }
+
+  plant(scene, material) {
+    this.meshes = [...this.pieces.values()].map((trees) => {
+      const mesh = new THREE.InstancedMesh(this.geometry, material, trees.length);
+      trees.forEach((t, i) => {
+        mesh.setMatrixAt(i, t.matrix);
+        mesh.setColorAt(i, t.color);
+      });
+      mesh.computeBoundingSphere();
+      scene.add(mesh);
+      return { mesh, orders: trees.map((t) => t.order) };
+    });
+    this.pieces = null;
+  }
+
+  // Draw only the first n trees planted.
+  show(n) {
+    for (const { mesh, orders } of this.meshes) {
+      const past = orders.findIndex((o) => o >= n);
+      mesh.count = past < 0 ? orders.length : past;
+      mesh.visible = mesh.count > 0;
+    }
+  }
+}
+
 export function createWorld(scene, renderer) {
   const look = { ...DEFAULT_LOOK };
   scene.fog = new THREE.Fog(look.haze, look.hazeDensity, look.hazeFalloff);
@@ -670,9 +743,7 @@ export function createWorld(scene, renderer) {
     bake[i * 2 + 1] = openSky[g];
   }
   geo.setAttribute('aBake', new THREE.BufferAttribute(bake, 2));
-  const terrain = new THREE.Mesh(geo, terrainMaterial());
-  terrain.receiveShadow = true;
-  scene.add(terrain);
+  addTerrain(scene, geo, terrainMaterial());
 
   // Height on the drawn triangles themselves (not a smooth blend), so things stand exactly on
   // the ground you see. Each grid cell is split along the same diagonal as the terrain mesh.
@@ -696,6 +767,8 @@ export function createWorld(scene, renderer) {
     return (0.55 + 0.45 * sampleGrid(sunVis, x, z, 1)) * (0.6 + 0.4 * sampleGrid(openSky, x, z, 1));
   }
   const water = new THREE.Mesh(new THREE.PlaneGeometry(80000, 80000).rotateX(-Math.PI / 2), waterMaterial(time, heights));
+  // The ocean's centre can sort nearer than a jet. Draw it before transparent flight effects.
+  water.renderOrder = -1;
   scene.add(water);
 
   const rand = mulberry32(1337);
@@ -717,8 +790,8 @@ export function createWorld(scene, renderer) {
     [new THREE.IcosahedronGeometry(0.42, 0).scale(1, 0.85, 1).translate(0, 0.62, 0), '#ffffff'],
   ]);
   const treeMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-  const pines = new THREE.InstancedMesh(pineGeo, treeMat, 5000);
-  const leafy = new THREE.InstancedMesh(leafGeo, treeMat, 4000);
+  const pines = new Forest(pineGeo, 5000);
+  const leafy = new Forest(leafGeo, 4000);
   let np = 0;
   let nl = 0;
   for (let tries = 0; tries < 120000 && (np < pines.count || nl < leafy.count); tries++) {
@@ -735,17 +808,14 @@ export function createWorld(scene, renderer) {
     const g = (0.75 + rand() * 0.35) * lightAt(x, z);
     if (pine && np < pines.count) {
       tint.setRGB(0.09 * g, 0.17 * g, 0.08 * g);
-      pines.setMatrixAt(np, m);
-      pines.setColorAt(np++, tint);
+      pines.add(np++, m, tint);
     } else if (!pine && nl < leafy.count) {
       tint.setRGB(0.16 * g, 0.24 * g, 0.07 * g);
-      leafy.setMatrixAt(nl, m);
-      leafy.setColorAt(nl++, tint);
+      leafy.add(nl++, m, tint);
     }
   }
-  pines.count = np;
-  leafy.count = nl;
-  scene.add(pines, leafy);
+  pines.plant(scene, treeMat);
+  leafy.plant(scene, treeMat);
 
   // Town, airfield, base, industrial area, villages and radar station.
   const { sets, rooftops } = buildPlaces(scene, sites, { groundHeight, lightAt, rand });
@@ -754,7 +824,7 @@ export function createWorld(scene, renderer) {
 
   // Clouds: soft billboards, lit from above and hazed like everything else.
   const clouds = cloudLayer(scene, rand, look, haze, groundHeight);
-  const fullCounts = { pines: pines.count, leafy: leafy.count, clouds: clouds ? clouds.count : 0 };
+  const fullClouds = clouds ? clouds.count : 0;
 
   const TONE = {
     neutral: THREE.NeutralToneMapping,
@@ -848,9 +918,9 @@ export function createWorld(scene, renderer) {
     // Performance mode draws about half the trees and clouds.
     setDetail(high) {
       const f = high ? 1 : 0.55;
-      pines.count = Math.round(fullCounts.pines * f);
-      leafy.count = Math.round(fullCounts.leafy * f);
-      if (clouds) clouds.count = Math.round(fullCounts.clouds * (high ? 1 : 0.6));
+      pines.show(Math.round(np * f));
+      leafy.show(Math.round(nl * f));
+      if (clouds) clouds.count = Math.round(fullClouds * (high ? 1 : 0.6));
     },
     update(camera, focus) {
       time.value = performance.now() / 1000;
