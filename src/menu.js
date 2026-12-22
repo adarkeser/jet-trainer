@@ -1,5 +1,5 @@
 // Pause menu, drawn as a preflight card on a pilot's kneeboard.
-import { ACTIONS, PRESETS, keyLabel, padLabel } from './controls.js';
+import { PRESETS, actionsFor, isHeliType, keyLabel, padLabel } from './controls.js';
 import { PAINTS, SKINS } from './skins.js';
 import { JET_TYPES } from './flight.js';
 import { DualSenseHID } from './dualsense.js';
@@ -13,7 +13,9 @@ const FOOTER = '<footer>Fan made, not affiliated with EA or DICE. <a href="https
 // Pencil tick for checked boxes.
 const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12.8c2.1 1.5 3.7 3.3 5.1 5.5 2.7-5.3 6.5-10.2 11.9-14.6" /></svg>';
 
-const NOTES = { mouseYaw: 'Recommended' };
+const NOTES = { mouseYaw: 'Recommended', heliMouseYaw: 'Recommended' };
+// Each aircraft remembers its own paint.
+const SKIN_KEYS = { fighter: 'skin', attack: 'attackSkin', heli: 'heliSkin', scout: 'scoutSkin' };
 
 export const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 const canFullscreen = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
@@ -95,8 +97,7 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
     controls.padCapture = null;
   }
 
-  // Each jet remembers its own paint.
-  const skinKey = () => (controls.config.jetType === 'attack' ? 'attackSkin' : 'skin');
+  const skinKey = () => SKIN_KEYS[controls.config.jetType];
   const line = (what, set, forId = '') =>
     `<div class="line">${forId ? `<label class="what" for="${forId}">${what}</label>` : `<span class="what">${what}</span>`}<span class="dots"></span><span class="set">${set}</span></div>`;
 
@@ -169,6 +170,7 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
       ? `<p class="hint pad-report">Browser sees: ${controls.padReport().map((r) => `${escape(r.name)} (${r.mapping}, ${r.rumble ? 'vibration' : 'no vibration'})${r.ignored ? ' [not a controller, ignored]' : r.used ? '' : ' [unused]'}`).join('; ')}</p>`
       : '';
     const view = keyView || (gp ? 'pad' : 'keys');
+    const heli = isHeliType(c.jetType);
     const ctrlNote = !controls.ctrlRisk ? '' : controls.ctrlGuard && canFullscreen
       ? ' Flying opens full screen, so Ctrl+W cannot close the tab.'
       : ' In this browser Ctrl+W can close the tab while you fly. Chrome and Edge can stop that.';
@@ -193,7 +195,7 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
                 ${[
                   ['island', 'Island range', 'Open island with ground targets, drones and enemy jets.'],
                   ['lane', 'Push the road', 'Help your tanks reach the enemy base. Destroy the guns that block the road. 12 minutes, against bots that shoot back.'],
-                  ['parkour', 'Dusk parkour', 'Continuous loop: fly under 3 bridges, curve through dusk skyscrapers, blast a dark dam tunnel and sweep back.'],
+                  ['gorge', 'The gorge', 'Dive under the bridges, fly on your side through a crack and open a gate with a rocket. If you crash, you start again just before that spot.'],
                 ].map(([id, name, sum]) => `
                   <button class="choice" role="radio" aria-checked="${id === mapId}" data-map="${id}">
                     <span class="box">${id === mapId ? TICK : ''}</span>
@@ -205,8 +207,8 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
               </div>
             </li>
             <li>
-              <h2>Pick your jet</h2>
-              <div class="choices" role="radiogroup" aria-label="Jet">
+              <h2>Pick your aircraft</h2>
+              <div class="choices" role="radiogroup" aria-label="Aircraft">
                 ${Object.entries(JET_TYPES).map(([id, j]) => `
                   <button class="choice" role="radio" aria-checked="${id === c.jetType}" data-jet="${id}">
                     <span class="box">${id === c.jetType ? TICK : ''}</span>
@@ -216,12 +218,12 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
                     </span>
                   </button>`).join('')}
               </div>
-              ${line('Paint', (c.jetType === 'attack' ? PAINTS : SKINS).map(([v, label]) => `<button class="pick" data-skin="${v}" aria-pressed="${c[skinKey()] === v}">${label}</button>`).join(''))}
+              ${line('Paint', (c.jetType === 'fighter' ? SKINS : PAINTS).map(([v, label]) => `<button class="pick" data-skin="${v}" aria-pressed="${c[skinKey()] === v}">${label}</button>`).join(''))}
             </li>
             <li>
               <h2>Pick your controls</h2>
               <div class="choices" role="radiogroup" aria-label="Control setup">
-                ${Object.entries(PRESETS).map(([id, p]) => `
+                ${Object.entries(PRESETS).filter(([, p]) => (p.kind === 'heli') === heli).map(([id, p]) => `
                   <button class="choice" role="radio" aria-checked="${id === c.preset}" data-preset="${id}">
                     <span class="box">${id === c.preset ? TICK : ''}</span>
                     <span class="choice-text">
@@ -249,7 +251,7 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
               ${slider('padSensYaw', 'Yaw sensitivity')}
               ${slider('padDeadzone', 'Stick deadzone', 0, 0.4, 0.01)}
               ${checkbox('padInvertY', 'Invert pitch', c.padInvertY)}
-              ${checkbox('padToggle', 'Tap for afterburner and free look', c.padToggle)}
+              ${checkbox('padToggle', heli ? 'Tap for free look' : 'Tap for afterburner and free look', c.padToggle)}
               ${line('Vibration', `<span class="rumble-res" data-rumble-res></span><button class="reset inline" data-rumble-test ${gp ? '' : 'disabled'}>Test</button><input type="checkbox" class="sr" id="rumble" ${c.rumble ? 'checked' : ''}><label class="box" for="rumble">${TICK}</label>`, 'rumble')}
               ${DualSenseHID.supported() ? `
                 ${line('Triggers and light bar', controls.hid.connected
@@ -261,13 +263,15 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
                   : controls.hid.connected
                     ? 'R2 breaks like a trigger with the gun, buzzes while firing, goes stiff when the gun overheats and clicks heavy with bombs. L2 has a soft stop for zoom. Rumble goes through this link too.'
                     : 'Gives the page direct access to the DualSense for adaptive triggers, the light bar and rumble, also where the browser offers no rumble. Click it with the mouse: the browser asks once.'}</p>` : ''}
-              <p class="hint">BF6 layout: left stick throttle and yaw, L3 afterburner, right stick pitch and roll (pull back to climb), R2 fire, L2 zoom, R3 camera, D-pad down free look, Cross respawn, touchpad stats. Attack jet: Triangle switches weapon, D-pad left gun, D-pad right bombs.</p>
+              <p class="hint">${heli
+                ? 'BF6 layout: left stick climb, sink and yaw, right stick pitch and roll (pull back to raise the nose), R2 fire, Triangle switches weapon, D-pad left rockets, D-pad right gun, L2 zoom, R3 camera, D-pad down free look, Cross respawn, touchpad stats.'
+                : 'BF6 layout: left stick throttle and yaw, L3 afterburner, right stick pitch and roll (pull back to climb), R2 fire, L2 zoom, R3 camera, D-pad down free look, Cross respawn, touchpad stats. Attack jet: Triangle switches weapon, D-pad left gun, D-pad right bombs.'}</p>
             </li>
             <li>
               <h2>Check your keys</h2>
               ${line('Show', [['keys', 'Keyboard and mouse'], ['pad', 'Controller']].map(([v, label]) => `<button class="pick" data-keyview="${v}" aria-pressed="${view === v}">${label}</button>`).join(''))}
               <div class="keys-${view}">
-                ${ACTIONS.map(([action, label]) => line(label, view === 'pad' ? padButton(action) : keyButton(action, 0) + keyButton(action, 1))).join('')}
+                ${actionsFor(c.jetType).map(([action, label]) => line(label, view === 'pad' ? padButton(action) : keyButton(action, 0) + keyButton(action, 1))).join('')}
               </div>
               ${view === 'pad' ? `
                 <p class="hint">Click or choose an input, then press a button or trigger or push a stick. ${menuBtn} cancels, Backspace clears it.</p>
@@ -305,8 +309,8 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
     }));
     root.querySelectorAll('[data-jet]').forEach((b) => b.addEventListener('click', () => {
       if (c.jetType === b.dataset.jet) return;
-      c.jetType = b.dataset.jet;
-      controls.save();
+      stopWaiting();
+      controls.setAircraft(b.dataset.jet);
       onJetType(c.jetType);
       render();
     }));

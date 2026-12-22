@@ -10,7 +10,7 @@ const STORAGE_KEY = 'jet-trainer.controls.v2';
 export const ACTIONS = [
   ['fire', 'Fire'],
   ['weapon1', 'Machine gun'],
-  ['weapon2', 'Bombs (attack jet)'],
+  ['weapon2', 'Rockets (attack jet: bombs)'],
   ['nextWeapon', 'Switch weapon'],
   ['afterburner', 'Afterburner'],
   ['throttleUp', 'Throttle up'],
@@ -66,9 +66,13 @@ const MOUSE_YAW_KEYS = {
   yawRight: ['KeyE', 'Mouse3'],
 };
 
-const DEFAULT_PRESET = 'mouseYaw';
+// Jets and helicopters keep separate presets and keys, as BF6 does.
+export const isHeliType = (type) => type === 'heli' || type === 'scout';
+const kindOf = (type) => (isHeliType(type) ? 'heli' : 'jet');
+const DEFAULT_PRESET = { jet: 'mouseYaw', heli: 'heliMouseYaw' };
 export const PRESETS = {
   bf6: {
+    kind: 'jet',
     name: 'BF6 default',
     summary: 'Mouse pitches and rolls. A and D yaw. W and S throttle, Shift afterburner. Arrow keys pitch and roll too.',
     mouse: 'stick',
@@ -83,6 +87,7 @@ export const PRESETS = {
     },
   },
   mouseYaw: {
+    kind: 'jet',
     name: 'Mouse yaw',
     summary: 'Mouse yaws and pitches for fine aim. A and D roll, S and W pitch, Q and E yaw. Left Ctrl throttle, Space air brake, Shift afterburner.',
     mouse: 'stick',
@@ -90,13 +95,55 @@ export const PRESETS = {
     keys: MOUSE_YAW_KEYS,
   },
   lookTurn: {
+    kind: 'jet',
     name: 'Look and turn',
     summary: "BF6's simplified jet controls: point the mouse where you want to go and the jet flies there. Keys override it.",
     mouse: 'aim',
     mouseX: 'yaw',
     keys: COMMUNITY_KEYS,
   },
+  // EA's defaults for the attack helicopter with Helicopter Control Assist off.
+  heliBf6: {
+    kind: 'heli',
+    name: 'BF6 default',
+    summary: 'Mouse pitches and rolls, A and D yaw, W and S climb and sink. Arrow keys pitch and roll too.',
+    mouse: 'stick',
+    mouseX: 'roll',
+    keys: {
+      pitchUp: ['ArrowUp', null],
+      pitchDown: ['ArrowDown', null],
+      rollLeft: ['ArrowLeft', null],
+      rollRight: ['ArrowRight', null],
+      yawLeft: ['KeyA', null],
+      yawRight: ['KeyD', null],
+      afterburner: [null, null],
+    },
+  },
+  // Adar's own setup.
+  heliMouseYaw: {
+    kind: 'heli',
+    name: 'Mouse yaw',
+    summary: 'Mouse yaws and pitches for fine aim. A and D roll. Left Shift yaws left, Space yaws right. W and S climb and sink.',
+    mouse: 'stick',
+    mouseX: 'yaw',
+    keys: {
+      rollLeft: ['KeyA', null],
+      rollRight: ['KeyD', null],
+      yawLeft: ['ShiftLeft', null],
+      yawRight: ['Space', null],
+      afterburner: [null, null],
+    },
+  },
 };
+// These belong to one kind of aircraft. The ones in use are at the top of the config, the other
+// kind's wait in config.profiles.
+const PROFILE = ['preset', 'custom', 'mouse', 'mouseX', 'keys', 'sensPitch', 'sensX', 'sensAim'];
+const copyProfile = (c) => JSON.parse(JSON.stringify(Object.fromEntries(PROFILE.map((k) => [k, c[k]]))));
+
+// What the shared actions do in a helicopter. It has no afterburner.
+const HELI_ACTIONS = { weapon1: 'Rockets', weapon2: 'Gun', throttleUp: 'Climb', throttleDown: 'Sink' };
+export const actionsFor = (type) => (isHeliType(type)
+  ? ACTIONS.filter(([a]) => a !== 'afterburner').map(([a, label]) => [a, HELI_ACTIONS[a] || label]) : ACTIONS);
 
 const KEY_NAMES = {
   Space: 'Space',
@@ -195,7 +242,7 @@ function padBindings(saved) {
 }
 
 function presetConfig(id, base = {}) {
-  if (!PRESETS[id]) id = DEFAULT_PRESET;
+  if (!PRESETS[id]) id = DEFAULT_PRESET[kindOf(base.jetType)];
   const p = PRESETS[id];
   const keys = {};
   for (const [action] of ACTIONS) {
@@ -213,10 +260,13 @@ function presetConfig(id, base = {}) {
     sensAim: base.sensAim ?? 1,
     sound: base.sound ?? true,
     showStats: base.showStats ?? false,
-    jetType: base.jetType === 'attack' ? 'attack' : 'fighter',
+    jetType: ['attack', 'heli', 'scout'].includes(base.jetType) ? base.jetType : 'fighter',
+    profiles: base.profiles && typeof base.profiles === 'object' ? base.profiles : {},
     skin: knownSkin(base.skin), // paint of the stealth jet
     attackSkin: knownPaint(base.attackSkin), // paint of the attack jet
-    map: ['parkour', 'lane'].includes(base.map) ? base.map : 'island',
+    heliSkin: knownPaint(base.heliSkin), // and of the two helicopters
+    scoutSkin: knownPaint(base.scoutSkin),
+    map: base.map === 'parkour' ? 'gorge' : ['gorge', 'lane'].includes(base.map) ? base.map : 'island', // the gorge replaced the old parkour
     spaceFire: true, // saved settings from before Space could fire get it once on load
     quality: base.quality === 'performance' || base.quality === 'high' ? base.quality : DEFAULT_QUALITY,
     qualityChosen: base.qualityChosen ?? false, // true once the player picks a mode themselves
@@ -249,10 +299,11 @@ function loadConfig() {
       if (!saved.spaceFire) addSpaceFire(cfg.keys);
       // Saved keys win, also when the preset itself has changed since. Then they count as edited.
       cfg.custom = !!saved.custom || JSON.stringify(cfg.keys) !== usual;
+      if (PRESETS[cfg.preset].kind !== kindOf(cfg.jetType)) Object.assign(cfg, copyProfile(presetConfig('', { jetType: cfg.jetType })));
       return cfg;
     }
   } catch { /* storage blocked or bad data: use defaults */ }
-  return presetConfig(DEFAULT_PRESET);
+  return presetConfig('');
 }
 
 // High graphics unless the machine looks small (few cores or a phone).
@@ -385,7 +436,7 @@ export class Controls {
   }
 
   padHeld(action) {
-    // Braking cancels a latched burner, but holding both requests vectoring.
+    // Braking cancels a latched burner, but holding both slides the attack jet.
     if (action === 'afterburner' && this.held('throttleDown')) {
       return this.padDown.has(this.config.pad.afterburner);
     }
@@ -615,11 +666,10 @@ export class Controls {
     const throttle = axis('throttleUp', 'throttleDown');
     const boost = this.held('afterburner');
     const kr = 1 - Math.exp(-dt * 9);
-    const steer = boost ? 1 - Math.exp(-dt * 35) : kr;
     const ka = this.keyAxes;
     ka.pitch += (keyAxis('pitchUp', 'pitchDown') - ka.pitch) * kr;
     ka.roll += (keyAxis('rollRight', 'rollLeft') - ka.roll) * kr;
-    ka.yaw += (keyAxis('yawRight', 'yawLeft') - ka.yaw) * steer;
+    ka.yaw += (keyAxis('yawRight', 'yawLeft') - ka.yaw) * kr;
 
     const dx = this.mdx;
     const dy = this.mdy;
@@ -643,6 +693,8 @@ export class Controls {
 
     const out = {
       throttle,
+      // The helicopter's climb and sink: keys give all of it, the stick anything between.
+      collective: clamp(keyAxis('throttleUp', 'throttleDown') + pv('throttleUp') - pv('throttleDown'), -1, 1),
       boost,
       zoom: this.held('zoom'),
       freeLook,
@@ -679,6 +731,24 @@ export class Controls {
 
   applyPreset(id) {
     this.config = presetConfig(id, this.config);
+    this.save();
+  }
+
+  // Fly something else. Between a jet and a helicopter this also swaps preset, keys and mouse.
+  setAircraft(type) {
+    const c = this.config;
+    const from = kindOf(c.jetType);
+    const to = kindOf(type);
+    c.jetType = type;
+    if (from !== to) {
+      c.profiles[from] = copyProfile(c);
+      const saved = c.profiles[to];
+      const fits = saved?.keys && PRESETS[saved.preset]?.kind === to;
+      const fresh = presetConfig(fits ? saved.preset : '', { ...(fits ? saved : {}), jetType: type });
+      if (fits) Object.assign(fresh, { custom: !!saved.custom, mouseX: saved.mouseX, keys: { ...fresh.keys, ...saved.keys } });
+      Object.assign(c, copyProfile(fresh));
+      this.reset();
+    }
     this.save();
   }
 

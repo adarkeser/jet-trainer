@@ -94,12 +94,12 @@ export class Bombs {
   }
 
   ground(p) {
-    return Math.max(this.world.groundHeight(p.x, p.z), 0);
+    return Math.max(this.world.groundHeight(p.x, p.z, p.y), 0);
   }
 
-  // Returns what happened this frame for score and sound.
+  // Returns what happened this frame for score and sound. at: where the last one went off.
   update(dt, fm, trigger) {
-    const out = { drops: 0, kills: 0, booms: 0, killed: [] };
+    const out = { drops: 0, kills: 0, booms: 0, killed: [], at: null };
     if (this.ammo < BOMBS.capacity) {
       this.reloadT += dt;
       if (this.reloadT >= BOMBS.reload) {
@@ -131,6 +131,7 @@ export class Bombs {
       if (at) {
         out.kills += this.explode(at, out.killed);
         out.booms++;
+        out.at = at.clone();
         b.mesh.visible = false;
         continue;
       }

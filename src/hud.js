@@ -5,6 +5,7 @@ import { BOMBS } from './bombs.js';
 import { SEE } from './targets.js';
 import { siteDistance } from './places.js';
 import { Radar } from './radar.js';
+import { drawHelmetHud } from './helmet-hud.js';
 
 const INK = '#e2fbef';
 const BEST = '#8effc7';
@@ -12,11 +13,13 @@ const GLASS_INK = '#c9f26a'; // HUD symbology on the cockpit glass
 const GLASS_BEST = '#f4ffb8';
 const WARN = '#ffb547';
 const BOMB_AIM = '#f5d33c'; // the game's bomb aim aid, not jet symbology
+const RKT_AIM = '#a6e86e'; // where the heli's rockets will hit, green like BF6's heli HUD
+const RKT_SIZE = 1.6; // size of the rocket reticle: 1 was smaller than BF6's
 const DANGER = '#ff5d4d';
 const FRIEND = '#7fc4ff';
 const FONT = "'B612', system-ui, sans-serif"; // Airbus's cockpit display typeface
 const DEG = Math.PI / 180;
-const PLACE_NAMES = { town: 'Town', airfield: 'Airfield', base: 'Base', industrial: 'Industrial', village: 'Village', radar: 'Radar' };
+const PLACE_NAMES = { town: 'City', airfield: 'Airfield', base: 'Base', industrial: 'Industrial', village: 'Village', radar: 'Radar' };
 const DRONE_NEAR = 500; // m, drones get a marker only this close
 const PLACE_NEAR = 1000; // place pins hide once you are this close to the place's edge
 const UP = new THREE.Vector3(0, 1, 0);
@@ -138,6 +141,7 @@ export class Hud {
     this.time += s.dt;
     ctx.clearRect(0, 0, this.w, this.h);
     const poly = this.layout(s);
+    const helmet = s.heli?.helmet && s.cameraMode === 'cockpit'; // its own symbols, see helmet-hud.js
     ctx.save();
     ctx.lineWidth = 1.6;
     ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
@@ -164,12 +168,14 @@ export class Hud {
     }
     // Looking away from the glass in cockpit view (free look): no flight symbols at all.
     const offGlass = s.cameraMode === 'cockpit' && s.glass && !s.crashed && !poly;
-    if (!s.crashed && !offGlass) {
+    if (helmet) {
+      if (!s.crashed) drawHelmetHud(this, s);
+    } else if (!s.crashed && !offGlass) {
       if (poly) this.ladder(s);
       this.markers(s);
       this.gunHud(s);
     }
-    if (!offGlass) {
+    if (!offGlass && !helmet) {
       this.speedTape(s);
       if (poly) this.altTape(s);
       this.headingTape(s);
@@ -184,8 +190,8 @@ export class Hud {
     if (s.lane) this.lane(s);
     if (s.stats) this.statsPanel(s.stats, s.room?.active ? 122 : s.lane ? 98 : 74);
     if (s.toast) this.text(s.toast, this.w / 2, 104, { size: 15, weight: 700, align: 'center', color: WARN });
-    this.info(s);
-    this.inputs(s);
+    this.info(s, helmet);
+    if (!helmet) this.inputs(s);
     const R = Math.max(70, Math.min(124, Math.min(this.w, this.h) * 0.13));
     this.radar.draw(ctx, this.w - 28 - R, this.h - 28 - R, R, { ...s, time: this.time });
     this.warnings(s);
@@ -367,6 +373,10 @@ export class Hud {
     const { ctx } = this;
     const g = this.project(s.camera, s.gunPoint);
     if (!g) return;
+    if (s.rockets?.selected) {
+      this.rocketHud(s, g);
+      return;
+    }
     const [x, y] = g;
     if (s.bombs && s.bombs.selected) {
       // No gun reticle with bombs selected; the bomb circle is drawn over the world instead.
@@ -391,6 +401,58 @@ export class Hud {
       ctx.restore();
     }
     if (s.killAge < 1.6) this.text(s.killText || 'Target destroyed', x, y + (glass ? 46 : R + 20), { size: 16, weight: 700, align: 'center', color: DANGER });
+  }
+
+  // Rockets, drawn like BF6's heli HUD: two green split bars, one each side of where a rocket
+  // fired now would hit. The rockets left show as ticks under them, or a bar while the pods reload.
+  rocketHud(s, g) {
+    const { ctx } = this;
+    const r = s.rockets;
+    const [x, y] = g;
+    const k = this.L.glass ? RKT_SIZE / 2 : RKT_SIZE; // smaller on the cockpit glass
+    ctx.save();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = RKT_AIM;
+    ctx.globalAlpha = (r.reloading ? 0.45 : 1) * this.alpha;
+    this.splitBar(x - 15 * k, y, k);
+    this.splitBar(x + 15 * k, y, k);
+    ctx.restore();
+    // Hits and kills flash a small cross between the bars.
+    const kill = s.killAge < 0.35;
+    if (s.hitAge < 0.15 || kill) {
+      ctx.save();
+      ctx.strokeStyle = kill ? DANGER : this.ink;
+      ctx.lineWidth = kill ? 2.6 : 2;
+      for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) this.line([x + dx * 3 * k, y + dy * 3 * k], [x + dx * 9 * k, y + dy * 9 * k]);
+      ctx.restore();
+    }
+    const step = 8 * k;
+    const bw = Math.max(36, step * r.capacity);
+    const by = y + 22 * k;
+    if (r.reloading) {
+      ctx.globalAlpha = 0.5 * this.alpha;
+      ctx.strokeRect(x - bw / 2, by - 2.5, bw, 5);
+      ctx.globalAlpha = this.alpha;
+      ctx.fillStyle = WARN;
+      ctx.fillRect(x - bw / 2, by - 2.5, bw * r.reload, 5);
+      if (s.killAge >= 1.6) this.text('Reloading', x, by + 16, { size: 14, weight: 600, align: 'center', color: WARN });
+    } else {
+      ctx.save();
+      ctx.strokeStyle = RKT_AIM;
+      for (let i = 0; i < r.capacity; i++) {
+        ctx.globalAlpha = (i < r.ammo ? 0.95 : 0.25) * this.alpha;
+        const tx = x + step * (i - (r.capacity - 1) / 2);
+        this.line([tx, by - 3 * k], [tx, by + 3 * k]);
+      }
+      ctx.restore();
+    }
+    if (s.killAge < 1.6) this.text(s.killText || 'Target destroyed', x, by + 28, { size: 16, weight: 700, align: 'center', color: DANGER });
+  }
+
+  // A vertical bar broken in the middle, centred on x, y, k times the base size.
+  splitBar(x, y, k = 1) {
+    this.line([x, y - 10.5 * k], [x, y - 2.5 * k]);
+    this.line([x, y + 2.5 * k], [x, y + 10.5 * k]);
   }
 
   // A pin over each place, seen from afar so you can find the fights. It fades out as you
@@ -594,10 +656,12 @@ export class Hud {
     ctx.rect(x - 70, cy - H / 2, 90, H);
     ctx.clip();
     const yOf = (v) => cy + (kmh - v) * ppu;
-    ctx.fillStyle = this.best;
-    ctx.globalAlpha = (0.85) * this.alpha;
-    ctx.fillRect(x + 3, yOf(T.sweetHighKmh), 4, yOf(T.sweetLowKmh) - yOf(T.sweetHighKmh));
-    ctx.globalAlpha = this.alpha;
+    if (!s.heli) {
+      ctx.fillStyle = this.best;
+      ctx.globalAlpha = (0.85) * this.alpha;
+      ctx.fillRect(x + 3, yOf(T.sweetHighKmh), 4, yOf(T.sweetLowKmh) - yOf(T.sweetHighKmh));
+      ctx.globalAlpha = this.alpha;
+    }
     this.line([x, cy - H / 2], [x, cy + H / 2]);
     const span = H / 2 / ppu;
     for (let v = Math.floor((kmh - span) / 10) * 10; v <= kmh + span; v += 10) {
@@ -607,10 +671,10 @@ export class Hud {
       if (major) this.text(String(v), x - 17, yOf(v), { size: 13, align: 'right' });
     }
     ctx.restore();
-    const best = kmh >= T.sweetLowKmh && kmh <= T.sweetHighKmh;
+    const best = !s.heli && kmh >= T.sweetLowKmh && kmh <= T.sweetHighKmh;
     this.valueBox(x - 88 * this.k, cy, 70, String(Math.round(kmh)), best ? this.best : this.ink, 'right');
     this.text('km/h', x - 26 * this.k, cy + 28 * this.k, { size: 12, align: 'right' });
-    if (!this.L.glass) this.text('Best turn', x + 12, yOf(T.sweetLowKmh) - 4, { size: 12, color: this.best, base: 'bottom' });
+    if (!this.L.glass && !s.heli) this.text('Best turn', x + 12, yOf(T.sweetLowKmh) - 4, { size: 12, color: this.best, base: 'bottom' });
   }
 
   // First person only.
@@ -667,7 +731,7 @@ export class Hud {
     const { cx, minY, maxY, tapeOff } = this.L;
     const fm = s.fm;
     const y = minY + (maxY - minY) * 0.64;
-    const thr = fm.maneuver || (fm.boost ? 'AB' : fm.throttle > 0 ? 'MIL' : fm.throttle < 0 ? 'BRK' : 'CRZ');
+    const thr = fm.maneuver || (fm.boost ? `AB ${Math.ceil(fm.fuel * TUNING.boostSeconds)}` : fm.throttle > 0 ? 'MIL' : fm.throttle < 0 ? 'BRK' : 'CRZ');
     const wpn = s.bombs && s.bombs.selected ? `BOMB ${s.bombs.ammo}` : 'GUN';
     const left = [`M ${(fm.kmh / 1225).toFixed(2)}`, `G ${fm.g.toFixed(1)}`, thr, wpn];
     const gun = s.gun.overheated ? 'GUN OVHT' : s.gun.heat > 0.75 ? 'GUN HOT' : '';
@@ -677,17 +741,21 @@ export class Hud {
     right.forEach((t, i) => this.text(t, cx + tapeOff - 8, y + i * 15, { ...font, align: 'right', color: t.startsWith('GUN ') ? WARN : this.ink }));
   }
 
-  info(s) {
+  info(s, helmet) {
     const fm = s.fm;
     const x = 28;
     let y = this.h - 132;
-    if (this.L.glass) {
-      // Flight numbers are on the glass in cockpit view; keep only the top-left lines.
+    if (this.L.glass || helmet) {
+      // Flight numbers are on the glass or in the helmet in cockpit view; keep only the top-left lines.
       this.text(s.presetName, 28, 30, { size: 17, weight: 700, color: INK });
       this.text(`${s.keyNames.fire} fire     ${s.keyNames.menu} settings     ${s.keyNames.camera} camera     ${s.keyNames.respawn} respawn`, 28, 52, { size: 13, color: INK });
       return;
     }
-    const thr = fm.maneuver || (fm.boost ? 'Afterburner' : fm.throttle > 0 ? 'Throttle up' : fm.throttle < 0 ? 'Air brake' : 'Cruise');
+    if (s.heli) {
+      this.heliInfo(s, x, y);
+      return;
+    }
+    const thr = fm.maneuver || (fm.boost ? 'Afterburner' : fm.dry && s.cmd.boost ? 'Afterburner empty' : fm.throttle > 0 ? 'Throttle up' : fm.throttle < 0 ? 'Air brake' : 'Cruise');
     this.text(thr, x, y, { size: 22, weight: 700, color: fm.boost ? WARN : this.ink });
     y += 28;
     this.text(`G ${fm.g.toFixed(1)}`, x, y, { size: 16 });
@@ -696,9 +764,26 @@ export class Hud {
     this.text(`Turn rate ${eff}%`, x, y, { size: 16, color: eff >= 98 ? this.best : this.ink });
     y += 22;
     this.text(`Camera: ${s.cameraMode === 'chase' ? 'chase' : 'cockpit'}`, x, y, { size: 14 });
-    const wpn = s.bombs && s.bombs.selected ? `Bombs ${s.bombs.ammo}/${s.bombs.capacity}` : 'Machine gun';
-    this.text(`Weapon: ${wpn}${s.bombs ? '   (1 gun, 2 bombs)' : ''}`, x, y - 96, { size: 14, weight: 700 });
+    const r = s.rockets;
+    const wpn = s.bombs?.selected ? `Bombs ${s.bombs.ammo}/${s.bombs.capacity}`
+      : !r?.selected ? 'Machine gun' : r.reloading ? 'Rockets, reloading' : `Rockets ${r.ammo}/${r.capacity}`;
+    this.text(`Weapon: ${wpn}   (1 gun, 2 ${s.bombs ? 'bombs' : 'rockets'})`, x, y - 96, { size: 14, weight: 700 });
 
+    this.text(s.presetName, 28, 30, { size: 17, weight: 700 });
+    this.text(`${s.keyNames.fire} fire     ${s.keyNames.menu} settings     ${s.keyNames.camera} camera     ${s.keyNames.respawn} respawn`, 28, 52, { size: 13 });
+  }
+
+  // Bottom left in a helicopter: climb or sink rate, height of the wheels, G and the weapon.
+  heliInfo(s, x, y) {
+    const { landed, climb, gunName } = s.heli;
+    const text = landed ? 'Landed' : Math.abs(climb) < 0.5 ? 'Level' : `${climb > 0 ? 'Climb' : 'Sink'} ${Math.abs(climb).toFixed(1)} m/s`;
+    this.text(text, x, y, { size: 22, weight: 700, color: !landed && climb < -6 && s.agl < 60 ? WARN : this.ink });
+    this.text(`Height ${Math.max(0, Math.round(s.agl))} m`, x, y + 28, { size: 16 });
+    this.text(`G ${s.fm.g.toFixed(1)}`, x, y + 50, { size: 16 });
+    this.text(`Camera: ${s.cameraMode === 'chase' ? 'chase' : 'cockpit'}`, x, y + 72, { size: 14 });
+    const r = s.rockets;
+    const weapon = !r.selected ? gunName : r.reloading ? 'Rockets, reloading' : `Rockets ${r.ammo}/${r.capacity}`;
+    this.text(`Weapon: ${weapon}   (1 rockets, 2 gun)`, x, y - 24, { size: 14, weight: 700 });
     this.text(s.presetName, 28, 30, { size: 17, weight: 700 });
     this.text(`${s.keyNames.fire} fire     ${s.keyNames.menu} settings     ${s.keyNames.camera} camera     ${s.keyNames.respawn} respawn`, 28, 52, { size: 13 });
   }
@@ -738,11 +823,26 @@ export class Hud {
     ctx.globalAlpha = (0.5) * this.alpha;
     ctx.strokeRect(tx - 5, by - r, 10, r * 2);
     ctx.globalAlpha = this.alpha;
-    ctx.fillStyle = cmd.boost ? WARN : this.ink;
-    if (cmd.boost) ctx.fillRect(tx - 5, by - r, 10, r);
-    if (cmd.throttle < 0 || (!cmd.boost && cmd.throttle > 0)) ctx.fillRect(tx - 5, cmd.throttle > 0 ? by - r * 0.6 : by, 10, r * 0.6);
+    const { boost, fuel, dry } = s.fm;
+    ctx.fillStyle = boost ? WARN : this.ink;
+    if (s.heli) {
+      // Up or down from the middle, as far as the stick says.
+      const c = cmd.collective;
+      ctx.fillRect(tx - 5, c > 0 ? by - r * c : by, 10, r * Math.abs(c));
+    } else if (boost) ctx.fillRect(tx - 5, by - r, 10, r);
+    if (!s.heli && (cmd.throttle < 0 || (!boost && cmd.throttle > 0))) ctx.fillRect(tx - 5, cmd.throttle > 0 ? by - r * 0.6 : by, 10, r * 0.6);
     this.line([tx - 9, by], [tx + 9, by]);
     this.text('Throttle', tx, by + r + 14, { size: 12, align: 'center' });
+    if (s.heli) return;
+
+    // Afterburner left. Red after it ran out, until it can light again.
+    const ax = cx + 172;
+    ctx.globalAlpha = 0.5 * this.alpha;
+    ctx.strokeRect(ax - 5, by - r, 10, r * 2);
+    ctx.globalAlpha = this.alpha;
+    ctx.fillStyle = dry ? DANGER : boost ? WARN : this.ink;
+    ctx.fillRect(ax - 5, by + r - r * 2 * fuel, 10, r * 2 * fuel);
+    this.text('Burner', ax, by + r + 14, { size: 12, align: 'center' });
   }
 
   warnings(s) {
@@ -756,7 +856,7 @@ export class Hud {
     }
     if (s.crashed) {
       this.text(s.lane?.shot ? 'Shot down' : 'Crashed', cx, cy - 20, { size: 44, weight: 700, align: 'center' });
-      this.text(s.lane?.wait > 0 ? `Fly again in ${Math.ceil(s.lane.wait)}` : `Press ${s.keyNames.respawn} to fly again`, cx, cy + 22, { size: 18, align: 'center' });
+      this.text(s.lane?.wait > 0 ? `Fly again in ${Math.ceil(s.lane.wait)}` : s.restarts ? '' : `Press ${s.keyNames.respawn} to fly again`, cx, cy + 22, { size: 18, align: 'center' });
       return;
     }
     let y = cy + 120;

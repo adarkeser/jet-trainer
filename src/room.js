@@ -28,7 +28,7 @@ function savedName() {
   try { return cleanName(localStorage.getItem(NAME_KEY) ?? ''); } catch { return ''; }
 }
 
-// A pose is position (3), rotation (4), jet type, flying, life, time in seconds on that
+// A pose is position (3), rotation (4), aircraft (0 to 3), flying, life, time in seconds on that
 // pilot's computer, velocity (3).
 const TIME = 10;
 
@@ -187,7 +187,7 @@ export class Room {
         if (this.peer === peer) this.close('Connection lost. Start or join again.');
       });
       peer.on('connection', c => {
-        if (host || this.peer !== peer || c.label !== 'jet-v2') return c.close();
+        if (host || this.peer !== peer || c.label !== 'jet-v3') return c.close();
         c.on('error', () => c.close());
         c.on('open', () => {
           const slot = [1, 2].find(i => !this.channels.has(i));
@@ -227,7 +227,7 @@ export class Room {
         }
         // reliable: false lets a newer message pass a lost one. Nothing is dropped, so hits
         // still arrive, only not always in order.
-        const c = peer.connect(host, { label: 'jet-v2', reliable: false, serialization: 'json' });
+        const c = peer.connect(host, { label: 'jet-v3', reliable: false, serialization: 'json' });
         this.channels.set(0, c);
         const lost = () => {
           if (this.peer === peer) this.close(this.active ? 'Host left or connection lost.' : 'Room full or unavailable.');

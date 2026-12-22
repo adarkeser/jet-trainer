@@ -1,20 +1,50 @@
-// Nose cannon: tracers, overheat, hits on drones and dust on the ground.
+// The guns: tracers, overheat, hits on targets and dust on the ground.
 import * as THREE from 'three';
 
 export const GUN = {
-  rate: 20, // rounds per second
+  rate: 100, // rounds per second at full spin, like a real Vulcan
+  firstRate: 0.35, // share of that rate for the first rounds
+  spinUp: 0.22, // seconds to full rate
+  spinDown: 0.9,
   muzzleSpeed: 1000, // m/s on top of the jet's own speed
   drop: 3, // bullet gravity, m/s², lighter than real for an arcade feel
   life: 1.6, // seconds, about 2 km of range
-  damage: 9, // 12 hits per drone
+  damage: 2, // 50 hits per drone. A whole number: the host of a room rounds up
   spread: 0.0035, // radians
-  heatPerShot: 1 / 60, // 3 seconds of fire to overheat
+  heatPerShot: 1 / 600, // 6 seconds of fire to overheat
+  dustEvery: 5, // rounds per puff of dust
   cool: 0.6, // heat lost per second when not firing
   overheatCool: 0.45,
 };
 
+// The scout helicopter's two miniguns, one on each side. They take turns and together fire as fast
+// as the jet's. The rounds are slow and heavy on purpose, so the helicopter's own motion and gravity
+// clearly move the place they hit away from the nose.
+export const SCOUT_GUN = { ...GUN, muzzleSpeed: 350, drop: 35, life: 2.6, spread: 0.0055, tracer: 4, twin: true };
+
+// The attack helicopter's 30 mm chin gun: slow and heavy. In BF6 it is the gunner's. Flying
+// alone, it fires where the nose points.
+export const HELI_GUN = {
+  rate: 10, firstRate: 1, spinUp: 0.1, spinDown: 0.1,
+  muzzleSpeed: 800,
+  drop: 5,
+  life: 2.2,
+  damage: 16, // 7 hits per drone
+  spread: 0.007,
+  heatPerShot: 1 / 60, // 6 seconds of fire to overheat
+  dustEvery: 1,
+  cool: 0.5,
+  overheatCool: 0.4,
+  tracer: 12,
+  splash: 3, // m: the shells burst, so soldiers near the impact are hit too
+};
+
+// The sight that shows where rounds really go. time: s of flight it looks ahead. near: cosine of how
+// close to the nose an enemy in the air must be to set the distance. ease: 1/s.
+const SIGHT = { time: 1.1, near: Math.cos(8 * Math.PI / 180), ease: 20 };
+
 const MAX_BULLETS = 400;
-const TRACER_LENGTH = 12;
+const TRACER_LENGTH = 7; // rounds are about 12 m apart, so the stream has short gaps
 export const GUN_OFFSET = new THREE.Vector3(1.3, 0.35, -1.6); // right wing root, like an F-22
 const Z = new THREE.Vector3(0, 0, 1);
 const DIRT = new THREE.Color('#8c7b66');
@@ -22,20 +52,27 @@ const CONCRETE = new THREE.Color('#a8a49c');
 
 const _p0 = new THREE.Vector3();
 const _d = new THREE.Vector3();
+const _v = new THREE.Vector3();
+const _from = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
-const _s = new THREE.Vector3(1, 1, TRACER_LENGTH);
+const _s = new THREE.Vector3(1, 1, 1);
 
 export class Gun {
   constructor(scene, world) {
+    this.spec = GUN;
+    this.offset = GUN_OFFSET;
     this.groundHeight = world.groundHeight;
     this.buildingHit = world.buildingHit;
     this.wallHit = new THREE.Vector3();
     this.bullets = [];
+    this.sightTime = 0.5; // s of flight to where the sight is
     this.heat = 0;
     this.overheated = false;
     this.cooldown = 0;
     this.firing = false;
+    this.spin = 0; // barrels, 0 still to 1 full speed
+    this.rounds = 0;
 
     this.tracers = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.16, 0.16, 1),
@@ -64,11 +101,22 @@ export class Gun {
     this.nextPuff = 0;
   }
 
-  muzzle(fm, out) {
-    return out.copy(GUN_OFFSET).applyQuaternion(fm.quaternion).add(fm.position);
+  // Each aircraft brings its own gun. offset: where the muzzle is.
+  setSpec(spec, offset) {
+    this.spec = spec;
+    this.offset = offset;
+    this.clear();
+  }
+
+  // side: for two guns, 1 right, -1 left and 0 the middle, where the sight looks from.
+  muzzle(fm, out, side = 1) {
+    out.copy(this.offset);
+    if (this.spec.twin) out.x *= side;
+    return out.applyQuaternion(fm.quaternion).add(fm.position);
   }
 
   fire(fm, age) {
+    const GUN = this.spec;
     const b = this.bullets.length >= MAX_BULLETS ? this.bullets.shift() : { p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0 };
     _d.copy(fm.fwd);
     _d.x += (Math.random() - 0.5) * GUN.spread * 2;
@@ -76,9 +124,44 @@ export class Gun {
     _d.z += (Math.random() - 0.5) * GUN.spread * 2;
     _d.normalize();
     b.v.copy(fm.velDir).multiplyScalar(fm.speed).addScaledVector(_d, GUN.muzzleSpeed);
-    this.muzzle(fm, b.p).addScaledVector(b.v, age);
+    this.muzzle(fm, b.p, this.rounds % 2 ? 1 : -1).addScaledVector(b.v, age);
     b.life = GUN.life - age;
+    b.number = this.rounds++;
     this.bullets.push(b);
+  }
+
+  // Where rounds fired now will go, for the sight: an enemy in the air close to the nose, else the
+  // ground, else as far as they fly in SIGHT.time. Not where the nose points: the aircraft's own
+  // speed carries them along and gravity pulls them down.
+  predict(fm, out, list = [], dt = 0) {
+    const { muzzleSpeed, drop } = this.spec;
+    const from = this.muzzle(fm, _from, 0);
+    const v = _v.copy(fm.velDir).multiplyScalar(fm.speed).addScaledVector(fm.fwd, muzzleSpeed);
+    const at = (t) => {
+      out.copy(from).addScaledVector(v, t);
+      out.y -= 0.5 * drop * t * t;
+      return out;
+    };
+    const height = (t) => at(t).y - Math.max(this.groundHeight(out.x, out.z, out.y), 0);
+    let time = SIGHT.time;
+    let above = height(0);
+    for (let t = 0.02; t < SIGHT.time; t += 0.02) {
+      const now = height(t);
+      if (now <= 0) {
+        time = t - 0.02 + (0.02 * Math.max(0, above)) / Math.max(above - now, 1e-6);
+        break;
+      }
+      above = now;
+    }
+    for (const t of list) {
+      if (!t.alive || t.friend || (t.kind !== 'air' && t.kind !== 'jet')) continue;
+      const far = _p0.copy(t.pos).sub(from).length();
+      if (far < time * v.length() && _p0.dot(fm.fwd) > far * SIGHT.near) time = far / v.length();
+    }
+    // The distance changes at once when the sight crosses a ridge. The sight slides there instead.
+    this.sightTime += (time - this.sightTime) * (1 - Math.exp(-dt * SIGHT.ease));
+    if (!dt) this.sightTime = time;
+    return at(this.sightTime);
   }
 
   puff(p, color = DIRT) {
@@ -89,15 +172,17 @@ export class Gun {
     puff.t = 0;
   }
 
-  // Returns what happened this frame so the HUD and sound can react.
+  // Returns what happened this frame so the HUD and sound can react. at: where the last kill was.
   update(dt, fm, trigger, targets) {
-    const out = { shots: 0, hits: 0, kills: 0, killed: [] };
+    const GUN = this.spec;
+    const out = { shots: 0, hits: 0, kills: 0, killed: [], at: null };
     this.cooldown -= dt;
     this.firing = trigger && !this.overheated;
+    this.spin = this.firing ? Math.min(1, this.spin + dt / GUN.spinUp) : Math.max(0, this.spin - dt / GUN.spinDown);
     if (this.firing) {
       while (this.cooldown <= 0) {
-        this.fire(fm, -this.cooldown);
-        this.cooldown += 1 / GUN.rate;
+        this.fire(fm, -this.cooldown - dt); // the loop below moves it through this frame
+        this.cooldown += 1 / (GUN.rate * (GUN.firstRate + (1 - GUN.firstRate) * this.spin));
         out.shots++;
         this.heat += GUN.heatPerShot;
         if (this.heat >= 1) {
@@ -114,7 +199,7 @@ export class Gun {
 
     this.flash.visible = this.firing;
     if (this.firing) {
-      this.muzzle(fm, this.flash.position).addScaledVector(fm.fwd, 0.8);
+      this.muzzle(fm, this.flash.position, Math.random() < 0.5 ? 1 : -1).addScaledVector(fm.fwd, 0.8);
       this.flash.scale.setScalar(0.6 + Math.random() * 0.8);
     }
 
@@ -130,17 +215,20 @@ export class Gun {
         if (targets.damage(hit, GUN.damage)) {
           out.kills++;
           out.killed.push(hit.kind);
+          out.at = hit.pos.clone();
         }
         continue;
       }
       if (this.buildingHit(_p0, b.p, this.wallHit)) {
-        this.puff(this.wallHit, CONCRETE);
+        if (b.number % GUN.dustEvery === 0) this.puff(this.wallHit, CONCRETE);
+        if (GUN.splash) this.splash(this.wallHit, targets, out);
         continue;
       }
-      const ground = Math.max(this.groundHeight(b.p.x, b.p.z), 0);
+      const ground = Math.max(this.groundHeight(b.p.x, b.p.z, b.p.y), 0);
       if (b.p.y < ground) {
         b.p.y = ground;
-        this.puff(b.p);
+        if (b.number % GUN.dustEvery === 0) this.puff(b.p);
+        if (GUN.splash) this.splash(b.p, targets, out);
         continue;
       }
       if (b.life <= 0) continue;
@@ -148,11 +236,12 @@ export class Gun {
     }
     this.bullets.length = alive;
 
+    _s.z = GUN.tracer || TRACER_LENGTH;
     for (let i = 0; i < alive; i++) {
       const b = this.bullets[i];
       _d.copy(b.v).normalize();
       _q.setFromUnitVectors(Z, _d);
-      _p0.copy(b.p).addScaledVector(_d, -TRACER_LENGTH / 2);
+      _p0.copy(b.p).addScaledVector(_d, -_s.z / 2);
       _m.compose(_p0, _q, _s);
       this.tracers.setMatrixAt(i, _m);
     }
@@ -169,11 +258,26 @@ export class Gun {
     return out;
   }
 
+  // Shells that burst: soldiers near the impact are hit too.
+  splash(at, targets, out) {
+    const { splash, damage } = this.spec;
+    for (const t of targets.list) {
+      if (!t.alive || t.kind !== 'soldier' || t.pos.distanceToSquared(at) > splash * splash) continue;
+      out.hits++;
+      if (targets.damage(t, damage)) {
+        out.kills++;
+        out.killed.push(t.kind);
+        out.at = t.pos.clone();
+      }
+    }
+  }
+
   clear() {
     this.bullets.length = 0;
     this.tracers.count = 0;
     this.flash.visible = false;
     this.heat = 0;
+    this.spin = 0;
     this.overheated = false;
   }
 }

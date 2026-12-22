@@ -1,6 +1,10 @@
-// Look tuner, only shown with ?tune in the address. Drag the sliders while flying (Esc first to
-// free the mouse), then "Copy values" and paste them to make them the defaults in DEFAULT_LOOK.
+import { MIX } from './audio.js';
+
+// Look and sound tuner, only shown with ?tune in the address. Drag the sliders while flying (Esc first to
+// free the mouse), then "Copy values" and paste them to make them the defaults in DEFAULT_LOOK
+// (src/world.js) and MIX (src/audio.js). Sound is off in the menu: set it, then fly to hear it.
 const KEY = 'jet-trainer.tune';
+const MIX_KEY = 'jet-trainer.mix';
 
 const SLIDERS = [
   ['exposure', 'Exposure', 0.3, 2.5, 0.01],
@@ -11,16 +15,21 @@ const SLIDERS = [
   ['cloudOpacity', 'Clouds', 0, 1, 0.01],
   ['bloom', 'Bloom (High)', 0, 2, 0.01],
 ];
+const SOUNDS = [
+  ['master', 'All sound'], ['engine', 'Engine'], ['rotor', 'Rotor'], ['wind', 'Wind'], ['strain', 'Shaking in turns'],
+  ['near', 'Ground and walls'], ['gun', 'Gun'], ['jets', 'Other jets'], ['blasts', 'Explosions'],
+];
 const COLORS = [
   ['haze', 'Haze color'],
   ['zenith', 'Sky overhead'],
 ];
 
-export function createTuner({ world, graphics }) {
+export function createTuner({ world, graphics, sfx }) {
   if (!new URLSearchParams(location.search).has('tune')) return;
   try {
     const saved = JSON.parse(localStorage.getItem(KEY));
     if (saved) apply(saved);
+    Object.assign(MIX, JSON.parse(localStorage.getItem(MIX_KEY)));
   } catch { /* no saved tuning */ }
 
   function apply(values) {
@@ -34,7 +43,7 @@ export function createTuner({ world, graphics }) {
   }
 
   const panel = document.createElement('div');
-  panel.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:10;width:300px;padding:12px;background:rgba(236,238,232,.96);color:#1c1f1d;font:12px B612,system-ui;border-radius:4px;box-shadow:0 6px 20px rgba(0,0,0,.3)';
+  panel.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:10;width:300px;padding:12px;background:rgba(236,238,232,.96);color:#1c1f1d;font:12px B612,system-ui;max-height:calc(100vh - 48px);overflow:auto;border-radius:4px;box-shadow:0 6px 20px rgba(0,0,0,.3)';
   const row = (label, input) => `<label style="display:grid;grid-template-columns:1fr 130px 52px;gap:6px;align-items:center;margin:4px 0">${label}${input}</label>`;
   const look = world.look;
   panel.innerHTML = `
@@ -42,13 +51,24 @@ export function createTuner({ world, graphics }) {
     ${row('Tone mapping', `<select data-k="toneMapping">${['neutral', 'agx', 'aces'].map((t) => `<option ${look.toneMapping === t ? 'selected' : ''}>${t}</option>`).join('')}</select><span></span>`)}
     ${SLIDERS.map(([k, label, min, max, step]) => row(label, `<input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${look[k]}"><span data-v="${k}">${look[k]}</span>`)).join('')}
     ${COLORS.map(([k, label]) => row(label, `<input type="color" data-k="${k}" value="${look[k]}"><span></span>`)).join('')}
+    <b style="display:block;font-size:13px;margin-top:10px">Sound</b>
+    ${SOUNDS.map(([k, label]) => row(label, `<input type="range" data-mix="${k}" min="0" max="2" step="0.05" value="${MIX[k]}"><span data-v="${k}">${MIX[k]}</span>`)).join('')}
     <div style="display:flex;gap:8px;margin-top:8px">
       <button data-copy>Copy values</button><button data-reset>Reset</button>
     </div>`;
   document.body.appendChild(panel);
 
   panel.addEventListener('input', (e) => {
-    const k = e.target.dataset.k;
+    const { k, mix } = e.target.dataset;
+    if (mix) {
+      MIX[mix] = Number(e.target.value);
+      panel.querySelector(`[data-v="${mix}"]`).textContent = MIX[mix];
+      sfx.setEnabled(sfx.enabled);
+      try {
+        localStorage.setItem(MIX_KEY, JSON.stringify(MIX));
+      } catch { /* storage blocked */ }
+      return;
+    }
     if (!k) return;
     const value = e.target.type === 'range' ? Number(e.target.value) : e.target.value;
     const label = panel.querySelector(`[data-v="${k}"]`);
@@ -56,7 +76,7 @@ export function createTuner({ world, graphics }) {
     apply({ [k]: value });
   });
   panel.querySelector('[data-copy]').addEventListener('click', async (e) => {
-    const text = JSON.stringify(world.look, null, 2);
+    const text = JSON.stringify({ look: world.look, sound: MIX }, null, 2);
     try {
       await navigator.clipboard.writeText(text);
       e.target.textContent = 'Copied';
@@ -67,6 +87,7 @@ export function createTuner({ world, graphics }) {
   panel.querySelector('[data-reset]').addEventListener('click', () => {
     try {
       localStorage.removeItem(KEY);
+      localStorage.removeItem(MIX_KEY);
     } catch { /* storage blocked */ }
     location.reload();
   });

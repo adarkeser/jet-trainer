@@ -1,5 +1,5 @@
 // Enemy jets for solo play. They fly with the same flight model as ours, so they bank, pull,
-// lose speed and drift like a real player. They never shoot.
+// lose speed and slide like a real player. They never shoot.
 //
 // A pilot thinks about twice a second: it tries a couple of dozen stick moves in a short
 // simulation of the next seconds, scores where each one ends up, and flies the best. Dodging,
@@ -24,7 +24,7 @@ export const BANDITS = {
 // How good they are, picked in the menu.
 // turn: their pitch rate, as a share of our fighter's. reaction: s, how late they see what we
 // do. think: s between decisions. wary: they dodge when our nose is within this many degrees,
-// closer than 1600 m. scared: s they keep dodging after a hit. tricks: drifts, rolls, Cobras.
+// closer than 1600 m. scared: s they keep dodging after a hit. tricks: rolls and Cobras.
 export const LEVELS = {
   easy: { turn: 0.6, reaction: 0.8, think: 0.75, wary: 8, scared: 2, tricks: false },
   medium: { turn: 0.71, reaction: 0.62, think: 0.6, wary: 11, scared: 3.5, tricks: true },
@@ -33,8 +33,9 @@ export const LEVELS = {
 const STEP = 0.12; // s per step while looking ahead
 const STEPS = Math.round(BANDITS.ahead / STEP);
 // Shared by all of them, set by setLevel. They set off a nose-down Cobra by accident while
-// braking and aiming down, and hit the ground more often, so only we have it.
-const TUNING = { ...FIGHTER_TUNING, cobraDown: false };
+// braking and aiming down, and hit the ground more often, so only we have it. Their afterburner
+// never runs out.
+const TUNING = { ...FIGHTER_TUNING, cobraDown: false, boostSeconds: Infinity };
 const DEG = Math.PI / 180;
 
 const _a = new THREE.Vector3();
@@ -50,7 +51,7 @@ for (let lift = 0; lift < 360; lift += 45) {
 }
 for (const lift of [-80, 80]) TURNS.push({ lift, pull: 0.5, power: 1 });
 const STEER = [2, 1, 0, -1].map((power) => ({ steer: true, power }));
-const TRICKS = [{ barrel: 1, power: 2 }, { barrel: -1, power: 2 }, { cobra: true, power: -1 }, { drift: 1, power: 2 }, { drift: -1, power: 2 }];
+const TRICKS = [{ barrel: 1, power: 2 }, { barrel: -1, power: 2 }, { cobra: true, power: -1 }];
 
 // Turns a move into stick inputs for this moment. power: 2 burner, 1 throttle, 0 cruise, -1 brake.
 function fly(move, fm, point, out) {
@@ -72,9 +73,6 @@ function fly(move, fm, point, out) {
     out.pitch = 0.8;
   } else if (move.cobra) {
     out.pitch = 1;
-  } else if (move.drift) {
-    out.yaw = move.drift;
-    out.pitch = 0.4;
   }
   return out;
 }
@@ -93,6 +91,12 @@ export class Bandit {
       kind: 'jet', pilot: this, pos: this.fm.position, vel: new THREE.Vector3(), radius: BANDITS.radius,
       health: 0, respawn: BANDITS.respawn, timer: 0, alive: false, mesh: this.plane ? this.plane.group : new THREE.Object3D(),
     };
+  }
+
+  // Is there a building here, or halfway back to the last step?
+  blocked(p, half) {
+    const { world } = this.home;
+    return world.insideBuilding(p, 14) || world.insideBuilding(_c.copy(p).addScaledVector(this.home.ghost.velDir, -half), 14);
   }
 
   spawn(player) {
@@ -147,10 +151,16 @@ export class Bandit {
       // Look at the ground halfway through the step too, or a sharp ridge slips between steps.
       const half = fm.speed * STEP * 0.5;
       const height = p.y - Math.max(world.groundHeight(p.x, p.z), world.groundHeight(p.x - fm.velDir.x * half, p.z - fm.velDir.z * half), 0);
-      if (height < 8 || (height < 160 && world.insideBuilding(p, 14))) return 1e4 - i * 100;
+      if (height < 8 || (height < (world.tallest || 160) && this.blocked(p, half))) return 1e4 - i * 100;
       cost += fight ? 6 * Math.exp(-height / 50) : 9 * Math.exp(-height / 60);
       // Very low is bad but not hopeless, or it would give up and brake instead of climbing out.
       if (height < 50) cost += 50 - height;
+      // Between the towers there is no room to turn, so they wait for us above the city.
+      const { skyline } = world;
+      if (skyline && height < skyline.top) {
+        const deep = 1 - smooth((Math.hypot(p.x - skyline.x, p.z - skyline.z) - skyline.r * 0.8) / (skyline.r * 0.5));
+        cost += (deep * (skyline.top - height)) / 7;
+      }
       if (p.y > 1500) cost += (p.y - 1500) / 40;
       const out = Math.max(Math.abs(p.x), Math.abs(p.z)) - (WORLD.bound - 500);
       if (out > 0) cost += out / 60;
@@ -285,6 +295,8 @@ export class Bandit {
     else target.mesh.position.copy(fm.position);
   }
 }
+
+const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 export class Bandits {
   // crew: how many there are and how many come after us at once.

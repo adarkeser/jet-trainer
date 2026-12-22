@@ -721,14 +721,14 @@ function buildStealth(parts) {
 const ROOK_ENGINE = new THREE.Vector3(1.28, 0.62, 4.95);
 
 // Only the triangles whose middle passes the test.
-function pick(geometry, test) {
+export function pick(geometry, test) {
   const { position } = geometry.attributes;
   const from = geometry.index.array;
   const keep = [];
   for (let i = 0; i < from.length; i += 3) {
     const [a, b, c] = [from[i], from[i + 1], from[i + 2]];
     const mid = (axis) => (position[axis](a) + position[axis](b) + position[axis](c)) / 3;
-    if (test(mid('getX'), mid('getZ'))) keep.push(a, b, c);
+    if (test(mid('getX'), mid('getZ'), mid('getY'))) keep.push(a, b, c);
   }
   const out = geometry.clone();
   out.setIndex(keep);

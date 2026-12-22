@@ -67,7 +67,7 @@ export const TRIGGER = {
 export const TRIGGER_STATES = {
   off: TRIGGER.off(),
   gun: TRIGGER.weapon(2, 5, 4), // light break right where the gun starts firing
-  firing: TRIGGER.vibration(2, 5, 20), // 20 Hz, the gun's rate of fire
+  firing: TRIGGER.vibration(2, 6, 50), // a hard buzz. At the gun's real 100 Hz single kicks blur away
   overheat: TRIGGER.feedback(0, 8), // jammed: stiff all the way
   bombs: TRIGGER.weapon(4, 7, 8), // heavy release
   zoom: TRIGGER.feedback(3, 2), // soft resistance on the zoom trigger

@@ -16,6 +16,9 @@ export const TUNING = {
   sweetLowKmh: 490, // best turn band
   sweetHighKmh: 685,
   boostAccel: 55, // m/s², afterburner
+  boostSeconds: 10, // a full afterburner lasts this long...
+  boostRefill: 12, // ...and takes this long to come back while it is off
+  boostRelight: 0.15, // after running dry it lights again from this share, once the key was let go
   throttleAccel: 28, // throttle up
   brakeDecel: 42,
   settleAccel: 5, // drift back to cruise when slower, weaker than gravity in a climb
@@ -26,21 +29,18 @@ export const TUNING = {
   pitchResponse: 4.6, // response rates in 1/s, lower means more inertia
   rollResponse: 6.2,
   slowRollFraction: 0.32, // fraction of full roll rate at stall speed
-  driftRollLoss: 0.28,
+  slideRollLoss: 0.28, // roll lost in a full slide (a Cobra, or the attack jet's Split)
   vectorPitchResponse: 11,
   yawResponse: 5,
   climbLoss: 0.85, // how much gravity trades speed for height
   turnBleed: 9, // m/s² lost at full pitch
   ceiling: 1700,
   vectorPitch: 124, // deg/s at full Cobra
-  vectorYaw: 108,
-  driftEntryKmh: 685, // also allow a short brake tap above this speed
-  driftSlowdownKmh: 50,
-  driftWindow: 0.65, // seconds to switch from braking to burner + yaw
-  vectorResponse: 22,
-  driftFollow: 0.14, // how quickly travel turns toward the nose, per second
-  driftDrag: 36, // extra m/s² lost broadside
-  driftRecovery: 0.36, // seconds for grip to return by 63%
+  splitYaw: 45, // deg/s, the attack jet's Split: brake, burner and yaw together
+  slideYawResponse: 22,
+  slideFollow: 0.14, // how quickly travel turns toward the nose in a slide, per second
+  slideDrag: 36, // extra m/s² lost broadside
+  slideRecovery: 0.36, // seconds for grip to return by 63%
   cobraStart: 700, // km/h, brake + hard pitch up or down without burner
   cobraFull: 880,
   cobraDown: true, // pushing the nose down works too
@@ -50,16 +50,19 @@ export const TUNING = {
 // wider, and carries bombs.
 export const FIGHTER_TUNING = { ...TUNING };
 export const JET_TYPES = {
-  fighter: { name: 'Fighter', summary: 'Fast and agile. Machine gun only.', tuning: {} },
+  fighter: { name: 'Fighter', summary: 'Fast and agile. Machine gun on 1, two rockets on 2.', tuning: {} },
   attack: {
     name: 'Attack jet',
     summary: 'Slower and heavier, turns wider. Machine gun on 1, bombs on 2.',
     tuning: {
-      vectorPitch: 0, vectorYaw: 45, // throttle splitting only
+      vectorPitch: 0, // no Cobra, it has the Split instead
       cruiseKmh: 520, fastKmh: 715, maxKmh: 900, sweetLowKmh: 425, sweetHighKmh: 595,
       pitchRate: 46, rollRate: 150, yawRate: 26, boostAccel: 43, throttleAccel: 22,
     },
   },
+  // The helicopters fly with their own model (heli-flight.js). They are here for the menu.
+  heli: { name: 'Attack helicopter', summary: 'Hovers and lands. Rockets on 1, 30 mm gun on 2.', tuning: {} },
+  scout: { name: 'Scout helicopter', summary: 'Small and quick. Two rockets on 1, twin miniguns on 2.', tuning: {} },
 };
 export function applyJetType(type) {
   Object.assign(TUNING, FIGHTER_TUNING, (JET_TYPES[type] || JET_TYPES.fighter).tuning);
@@ -94,10 +97,10 @@ export class FlightModel {
     this.angVel = new THREE.Vector3(); // x pitch, y yaw, z roll (rad/s)
     this.throttle = 0;
     this.boost = false;
+    this.fuel = 1; // afterburner left, 0 to 1
+    this.dry = false; // ran out, and is not ready to light again
     this.maneuver = '';
-    this.drift = 0;
-    this.brakeStartKmh = 0;
-    this.driftWindow = 0;
+    this.drift = 0; // how much grip is lost, 0 to 1
     this.lift = 1;
     this.turnEff = 1;
     this.g = 1;
@@ -115,17 +118,17 @@ export class FlightModel {
     this.angVel.set(0, 0, 0);
     this.throttle = 0;
     this.boost = false;
+    this.fuel = 1;
+    this.dry = false;
     this.maneuver = '';
     this.drift = 0;
-    this.brakeStartKmh = 0;
-    this.driftWindow = 0;
     this.g = 1;
   }
 
   // Take over another jet's exact flying state.
   copy(o) {
     for (const k of ['position', 'quaternion', 'velDir', 'angVel', 'fwd', 'up', 'right']) this[k].copy(o[k]);
-    for (const k of ['speed', 'throttle', 'boost', 'maneuver', 'drift', 'brakeStartKmh', 'driftWindow', 'lift', 'turnEff', 'g']) this[k] = o[k];
+    for (const k of ['speed', 'throttle', 'boost', 'fuel', 'dry', 'maneuver', 'drift', 'lift', 'turnEff', 'g']) this[k] = o[k];
     return this;
   }
 
@@ -147,45 +150,37 @@ export class FlightModel {
     const eff = this.turnEff;
 
     this.throttle = Math.sign(input.throttle);
-    this.boost = !!input.boost;
+    // The afterburner runs out. After that the key has to be let go, so it does not stutter.
+    if (this.dry && !input.boost && this.fuel >= T.boostRelight) this.dry = false;
+    this.boost = !!input.boost && !this.dry;
+    this.fuel = clamp(this.fuel + (this.boost ? -dt / T.boostSeconds : dt / T.boostRefill), 0, 1);
+    if (this.fuel === 0) this.dry = true;
     const braking = this.throttle < 0;
     const fighter = T.vectorPitch > 0;
-    // Remember a short slowdown so a fast jet needn't brake all the way to cruise.
-    if (braking && !this.boost) {
-      if (!this.brakeStartKmh) this.brakeStartKmh = kmh;
-      if (this.brakeStartKmh - kmh >= T.driftSlowdownKmh) this.driftWindow = T.driftWindow;
-    } else {
-      this.brakeStartKmh = 0;
-      this.driftWindow = Math.max(0, this.driftWindow - dt);
-    }
-    const sliding = this.maneuver === 'Drift';
-    const ready = kmh <= T.driftEntryKmh || this.driftWindow > 0 || sliding;
-    const vector = fighter && !braking && this.boost && ready && Math.abs(input.yaw) > (sliding ? 0.08 : 0.25);
-    if (vector) this.driftWindow = 0;
     const split = braking && this.boost && !fighter && Math.abs(input.yaw) > 0.05;
     const pull = T.cobraDown ? Math.abs(input.pitch) : input.pitch;
     const cobra = braking && !this.boost && fighter
       ? smoothstep(T.cobraStart, T.cobraFull, kmh) * smoothstep(0.6, 1, pull) : 0;
-    this.maneuver = vector ? 'Drift' : split ? 'Split' : cobra > 0.1 ? 'Cobra' : '';
-    const gripLoss = vector ? 1 : split ? 0.65 * Math.abs(input.yaw) : cobra;
-    const response = gripLoss > this.drift ? 0.035 : T.driftRecovery;
+    this.maneuver = split ? 'Split' : cobra > 0.1 ? 'Cobra' : '';
+    const gripLoss = split ? 0.65 * Math.abs(input.yaw) : cobra;
+    const response = gripLoss > this.drift ? 0.035 : T.slideRecovery;
     this.drift += (gripLoss - this.drift) * (1 - Math.exp(-dt / response));
     if (this.drift < 0.0001) this.drift = 0;
 
     // Use airspeed separately from turn efficiency so fast dives still feel crisp.
     const airflow = smoothstep(T.stallKmh, T.sweetLowKmh, kmh);
     const rollAuthority = T.slowRollFraction + (1 - T.slowRollFraction) * airflow;
-    const roll = T.rollRate * rollAuthority * (1 - T.driftRollLoss * this.drift)
+    const roll = T.rollRate * rollAuthority * (1 - T.slideRollLoss * this.drift)
       * (kmh > T.sweetHighKmh ? 0.5 + 0.5 * eff : 1);
     const pitchRate = T.pitchRate * eff;
     const pitch = pitchRate + (T.vectorPitch - pitchRate) * cobra;
-    const yaw = vector || split ? T.vectorYaw : T.yawRate * eff;
+    const yaw = split ? T.splitYaw : T.yawRate * eff;
     // Only a Cobra changes pitch response.
     const quick = Math.max(gripLoss, this.drift);
     const basePitch = T.pitchResponse * (0.65 + 0.35 * airflow);
     const pitchResponse = basePitch + (T.vectorPitchResponse - basePitch) * cobra;
     const rollResponse = T.rollResponse * (0.65 + 0.35 * airflow) * (1 - 0.2 * this.drift);
-    const yawResponse = T.yawResponse + (T.vectorResponse - T.yawResponse) * quick;
+    const yawResponse = T.yawResponse + (T.slideYawResponse - T.yawResponse) * quick;
     const av = this.angVel;
     av.x += (input.pitch * pitch * DEG - av.x) * (1 - Math.exp(-dt * pitchResponse));
     av.y += (input.yaw * yaw * DEG - av.y) * (1 - Math.exp(-dt * yawResponse));
@@ -198,16 +193,15 @@ export class FlightModel {
     this.quaternion.normalize();
     this.updateAxes();
 
-    // The burner powers the maneuver instead of accelerating through the brake.
-    const accelerating = this.boost && !vector && !split;
+    // In a Split the burner powers the slide instead of accelerating through the brake.
+    const accelerating = this.boost && !split;
     let target = T.cruiseKmh * KMH;
     if (accelerating) target = T.maxKmh * KMH;
-    else if (vector) target = T.minKmh * KMH;
     else if (this.throttle > 0) target = T.fastKmh * KMH;
     else if (this.throttle < 0) target = T.minKmh * KMH;
     const diff = target - this.speed;
     const push = accelerating ? T.boostAccel : this.throttle > 0 ? T.throttleAccel : T.settleAccel;
-    const rate = diff > 0 ? push : (vector || (braking && !accelerating) ? T.brakeDecel : T.overspeedDrag);
+    const rate = diff > 0 ? push : (braking && !accelerating ? T.brakeDecel : T.overspeedDrag);
     this.speed += clamp(diff, -rate * dt, rate * dt);
 
     // Energy: climbing costs speed, diving adds it, hard pulls bleed it.
@@ -225,14 +219,14 @@ export class FlightModel {
       const angle = this.velDir.angleTo(this.fwd);
       const slip = Math.sin(angle);
       const loose = this.drift * (1 - smoothstep(72 * DEG, 105 * DEG, angle));
-      const tracking = follow + (T.driftFollow - follow) * loose;
+      const tracking = follow + (T.slideFollow - follow) * loose;
       const step = Math.min(angle * (1 - Math.exp(-tracking * dt)), 150 * DEG * dt);
       if (angle > 1e-7) {
         _q.setFromUnitVectors(this.velDir, this.fwd);
         this.velDir.applyQuaternion(_qi.identity().slerp(_q, step / angle)).normalize();
       }
       // Drag fades at low speed. Gravity still pulls the jet down in a slide.
-      this.speed -= T.driftDrag * slip * slip * this.drift * this.lift * dt;
+      this.speed -= T.slideDrag * slip * slip * this.drift * this.lift * dt;
     } else {
       this.velDir.lerp(this.fwd, 1 - Math.exp(-dt * follow)).normalize();
     }
