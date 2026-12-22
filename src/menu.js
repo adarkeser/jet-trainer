@@ -17,6 +17,9 @@ const NOTES = { mouseYaw: 'Recommended', heliMouseYaw: 'Recommended' };
 // Each aircraft remembers its own paint.
 const SKIN_KEYS = { fighter: 'skin', attack: 'attackSkin', heli: 'heliSkin', scout: 'scoutSkin' };
 
+// The names the hangar page uses for them.
+const HANGAR = { fighter: 'stealth', attack: 'rook', heli: 'hornbill', scout: 'wren' };
+
 export const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 const canFullscreen = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
 export function setFullscreen(on) {
@@ -186,6 +189,7 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
         <div class="card">
           <header>
             <h1>Jet trainer</h1>
+            <button class="door" data-hangar>Hangar</button>
           </header>
           <div class="room"></div>
           <ol class="steps">
@@ -298,6 +302,12 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
       </div>`;
 
     room.mount(root.querySelector('.room'));
+    // Opens on the aircraft and paint picked here. In a room the game keeps running in this tab.
+    root.querySelector('[data-hangar]').addEventListener('click', () => {
+      const to = `hangar.html#${HANGAR[c.jetType]}-${c[skinKey()]}`;
+      if (room.active) window.open(to, 'hangar');
+      else location.href = to;
+    });
     root.querySelector('.card').scrollTop = scroll;
     if (focused && !root.querySelector('.key.waiting')) root.querySelector(focused)?.focus({ preventScroll: true });
 

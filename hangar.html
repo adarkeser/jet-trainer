@@ -10,11 +10,15 @@
   <link rel="stylesheet" href="style.css">
   <style>
     #menu { right: auto; background: none; }
-    .board { width: 300px; align-self: flex-start; }
-    .card { height: auto; padding-bottom: 22px; }
+    .board { width: 320px; align-self: flex-start; }
+    .card { height: auto; max-height: calc(100vh - 76px); padding: 34px 24px 22px; }
+    .card h1 { font-size: 32px; }
+    .choice { padding: 5px 6px; }
+    .choice-text { gap: 1px; }
+    .paints { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-left: -9px; }
     .card h2 { margin: 20px 0 6px; font-size: 16px; }
     .choice:focus-visible, a:focus-visible { outline: 2px solid var(--tag); outline-offset: 2px; }
-    @media (max-width: 640px) { #menu { inset: auto 0 0 0; padding: 0 10px 10px; } .board { width: 100%; } .choices { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 640px) { #menu { inset: auto 0 0 0; padding: 0 10px 10px; } .board { width: 100%; } .card { max-height: 44vh; } .choices { grid-template-columns: 1fr 1fr; } }
   </style>
   <script type="importmap">
     { "imports": {

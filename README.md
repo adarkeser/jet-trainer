@@ -77,8 +77,11 @@ In the Fighter, brake and pitch hard up or down above 700 km/h, without the afte
 - `src/jet.js`: the jets: joins the stealth jet's parts, places Rook's parts, builds the two older jets in code, moves their tails and flaps, crash effect.
 - `src/stealth.js`: loads the stealth jet from `models/stealth`. If that fails, the older fighter is used.
 - `models/stealth/`: the stealth jet. The game loads `stealth.glb` (shape) and one `.webp` per paint. They come from Blender scripts: change `stealth.py` (shape), `paint.py` (gray paint and panel lines) or `skins.py` (Koi, Dazzle, Moth, Primer, and the five paints it shares with `models/craft/paint.py`), then run `blender -b --python game.py` in that folder. `-- quilt night` at the end builds only those pictures. `preview.py` renders one skin. A new skin also needs a line in `src/skins.js`.
+- `hangar.html`, `src/hangar.js`: the hangar, opened with the Hangar button beside the menu's title. Shows every aircraft in every paint, and the older versions. A link like `hangar.html#wren-quilt` opens one directly.
+- `src/old/`: the first jets and the first helicopter, models only, for the hangar.
 - `src/craft.js`: loads our own three aircraft from `models/craft`: Rook (the attack jet), Hornbill (attack helicopter) and Wren (scout helicopter). If Rook fails to load, the older attack jet is used. `?jet=old` shows the older jets.
 - `models/craft/`: one `.glb` per aircraft and one `.webp` per paint. They come from Blender scripts: change `rook.py`, `hornbill.py` or `wren.py` (shape), `kit.py` (shared tools) or `paint.py` (Standard, Kintsugi, Night flight, Thermal, Quilt, Cutaway), then run `blender -b --python build.py` in that folder. `preview.py` renders one. A new paint also needs a line in `PAINTS` in `src/skins.js`.
+- `hangar.html` and `src/hangar.js`: a page to look at the three aircraft in every paint.
 - `src/vapor.js`: the cloud over the wings in hard pulls and the trails behind the wingtips. It grows with speed and pull and builds up over about a second. All of that is in `VAPOR` at the top.
 - `src/weapons.js`: the guns: `GUN` (jets), `HELI_GUN` (30 mm) and `SCOUT_GUN` (twin miniguns). Each has rate, damage, bullet speed and heat.
 - `src/bombs.js`: the attack jet's unguided bombs, blast damage and the impact prediction the HUD shows. Numbers are in `BOMBS` at the top.

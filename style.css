@@ -93,6 +93,22 @@ h1 {
 }
 .sub { margin: 8px 0 0; font-size: 14px; color: var(--ink-soft); }
 
+/* The way to the hangar and back, beside the title */
+.card header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.door {
+  all: unset;
+  cursor: pointer;
+  flex: none;
+  padding: 6px 13px 7px;
+  border: 1.5px solid var(--ink);
+  border-radius: 2px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.door:hover { background: var(--ink); color: var(--paper); }
+.door:focus-visible { outline: 2px solid var(--tag); outline-offset: 2px; }
+
 /* Checklist steps */
 .steps { list-style: none; margin: 22px 0 0; padding: 0; counter-reset: step; }
 .steps > li { counter-increment: step; padding: 16px 0 14px; border-top: 1.5px solid var(--ink); }

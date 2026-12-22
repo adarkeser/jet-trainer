@@ -1,16 +1,25 @@
-// The hangar page: look at the attack jet and the two helicopters in every paint.
-// hangar.html#wren-quilt opens one directly.
+// The hangar page: look at every aircraft in every paint, and at the older versions.
+// The game's menu opens it. hangar.html#wren-quilt opens one directly.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Jet, COCKPIT_LAYER } from './jet.js';
 import { loadCraft, Rotorcraft } from './craft.js';
-import { PAINTS, knownPaint } from './skins.js';
+import { loadStealth } from './stealth.js';
+import { PAINTS, SKINS } from './skins.js';
 
+// far: how far the camera starts. floor: how high the floor is. Jets have no wheels, so they float.
 const CRAFT = {
-  rook: { name: 'Rook', sum: 'Attack jet', far: 29, floor: -2.2 },
-  hornbill: { name: 'Hornbill', sum: 'Attack helicopter', far: 25, floor: -1.84 },
-  wren: { name: 'Wren', sum: 'Scout helicopter', far: 15, floor: -1.57 },
+  stealth: { name: 'Stealth jet', sum: 'Fighter', far: 29, floor: -2.2, paints: SKINS },
+  rook: { name: 'Rook', sum: 'Attack jet', far: 29, floor: -2.2, paints: PAINTS },
+  hornbill: { name: 'Hornbill', sum: 'Attack helicopter', far: 25, floor: -1.84, paints: PAINTS },
+  wren: { name: 'Wren', sum: 'Scout helicopter', far: 15, floor: -1.57, paints: PAINTS },
+  // Older versions, newest first. They only have the paint they came with.
+  fighter2: { name: 'Fighter', sum: 'Before the stealth jet', far: 29, floor: -2.2, old: true },
+  attack2: { name: 'Attack jet', sum: 'Before Rook', far: 29, floor: -2.2, old: true },
+  heli1: { name: 'Attack helicopter', sum: 'The first one, before Hornbill', far: 25, floor: -1.85, old: true },
+  fighter1: { name: 'Fighter', sum: 'The first one, October 2026', far: 29, floor: -2.2, old: true },
+  attack1: { name: 'Attack jet', sum: 'The first one, October 2026', far: 29, floor: -2.2, old: true },
 };
 const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12.8c2.1 1.5 3.7 3.3 5.1 5.5 2.7-5.3 6.5-10.2 11.9-14.6" /></svg>';
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -57,55 +66,100 @@ orbit.autoRotateSpeed = 0.7;
 orbit.addEventListener('start', () => { orbit.autoRotate = false; });
 
 const [wantCraft, wantPaint] = location.hash.slice(1).split('-');
-let craft = CRAFT[wantCraft] ? wantCraft : 'rook';
-let paint = knownPaint(wantPaint);
+let craft = CRAFT[wantCraft] ? wantCraft : 'stealth';
+let paint = wantPaint;
+// The picked paint, or this aircraft's plain one if it does not have that paint.
+const paintOf = ({ paints }) => (paints.some(([id]) => id === paint) ? paint : paints[0][0]);
 const loaded = {};
 let failed = false;
 
-async function load(id) {
-  const data = await loadCraft(id);
-  if (!data) return null;
-  if (id !== 'rook') return new Rotorcraft(data);
-  const jet = new Jet(new THREE.Scene(), null, data); // only its model is used here
-  const { group } = jet.models.attack;
+// One jet out of a Jet, without its flames and vapor. Without parts it is an older version.
+function jetModel(type, stealth, rook) {
+  const jet = new Jet(new THREE.Scene(), stealth, rook); // only its model is used here
+  const { group, mist, engines } = jet.models[type];
   group.removeFromParent();
   group.visible = true; // a new Jet starts as the fighter
-  jet.models.attack.mist.group.visible = false;
-  for (const { flame, glow } of jet.models.attack.engines) flame.visible = glow.visible = false;
-  return { group, setSkin: (name) => jet.setAttackSkin(name) };
+  mist.group.visible = false;
+  for (const { flame, glow } of engines) flame.visible = glow.visible = false;
+  return { group, setSkin: (name) => (type === 'attack' ? jet.setAttackSkin(name) : jet.setSkin(name)) };
+}
+
+// Resolves to null when a file cannot be loaded.
+async function load(id) {
+  if (id === 'stealth') {
+    const parts = await loadStealth();
+    return parts && jetModel('fighter', parts);
+  }
+  if (id === 'fighter2') return jetModel('fighter');
+  if (id === 'attack2') return jetModel('attack');
+  if (id === 'fighter1' || id === 'attack1') {
+    const { firstJet } = await import('./old/first-jets.js');
+    return { group: firstJet(id === 'attack1') };
+  }
+  if (id === 'heli1') {
+    const { group, rotor, tail } = (await import('./old/first-helicopter.js')).firstHelicopter();
+    return { group, spin: (dt, speed) => {
+      rotor.rotation.y += dt * Math.PI * 6.2 * speed;
+      tail.rotation.y = rotor.rotation.y * 1.7;
+    } };
+  }
+  const data = await loadCraft(id);
+  if (!data) return null;
+  return id === 'rook' ? jetModel('attack', null, data) : new Rotorcraft(data);
 }
 
 const menu = document.getElementById('menu');
 function render() {
-  const choice = (kind, id, on, name, sum = '') => `
-    <button class="choice" role="radio" aria-checked="${on}" data-${kind}="${id}">
-      <span class="box">${on ? TICK : ''}</span>
-      <span class="choice-text"><span class="choice-name">${name}</span>${sum ? `<span class="choice-sum">${sum}</span>` : ''}</span>
+  const choice = ([id, { name, sum }]) => `
+    <button class="choice" role="radio" aria-checked="${id === craft}" data-craft="${id}">
+      <span class="box">${id === craft ? TICK : ''}</span>
+      <span class="choice-text"><span class="choice-name">${name}</span><span class="choice-sum">${sum}</span></span>
     </button>`;
-  menu.innerHTML = `<div class="board"><div class="clip"></div><div class="card">
-    <h1>Hangar</h1>
+  const group = (label, old) => `
+    <h2>${label}</h2>
+    <div class="choices" role="radiogroup" aria-label="${label}">${Object.entries(CRAFT).filter(([, c]) => !!c.old === old).map(choice).join('')}</div>`;
+  const { paints } = CRAFT[craft];
+  const scroll = menu.querySelector('.card')?.scrollTop || 0;
+  menu.innerHTML = `<div class="board"><div class="clip" aria-hidden="true"></div><div class="card">
+    <header><h1>Hangar</h1><a class="door" href="./">Back to game</a></header>
     ${failed ? '<p role="alert">This aircraft did not load. Reload the page to try again.</p>' : ''}
-    <h2>Aircraft</h2>
-    <div class="choices" role="radiogroup" aria-label="Aircraft">${Object.entries(CRAFT).map(([id, c]) => choice('craft', id, id === craft, c.name, c.sum)).join('')}</div>
-    <h2>Paint</h2>
-    <div class="choices" role="radiogroup" aria-label="Paint">${PAINTS.map(([id, name]) => choice('paint', id, id === paint, name)).join('')}</div>
+    ${group('Aircraft', false)}
+    ${group('Older versions', true)}
+    ${paints ? `<h2>Paint</h2>
+    <div class="paints">${paints.map(([id, name]) => `<button class="pick" data-paint="${id}" aria-pressed="${id === paintOf(CRAFT[craft])}">${name}</button>`).join('')}</div>` : ''}
   </div></div>`;
+  menu.querySelector('.card').scrollTop = scroll;
 }
 menu.addEventListener('click', (e) => {
+  if (e.target.closest('.door')) {
+    // Back to the page we came from, so its map stays. A game with friends is still open in its own tab.
+    if (window.name === 'hangar') { // see the Hangar button in menu.js
+      e.preventDefault();
+      window.close();
+    } else if (history.length > 1 && document.referrer.startsWith(location.origin)) {
+      e.preventDefault();
+      history.back();
+    }
+    return;
+  }
   const b = e.target.closest('[data-craft], [data-paint]');
   if (!b) return;
   if (b.dataset.craft) craft = b.dataset.craft;
   else paint = b.dataset.paint;
   show(!!b.dataset.craft);
-  menu.querySelector(b.dataset.craft ? `[data-craft=${craft}]` : `[data-paint=${paint}]`).focus();
+  menu.querySelector(b.dataset.craft ? `[data-craft=${craft}]` : `[data-paint=${paint}]`).focus({ preventScroll: true });
 });
 
 async function show(moved) {
-  history.replaceState(null, '', `#${craft}-${paint}`);
+  const { paints } = CRAFT[craft];
+  history.replaceState(null, '', paints ? `#${craft}-${paintOf(CRAFT[craft])}` : `#${craft}`);
   failed = false;
   render();
   const id = craft;
-  const model = await (loaded[id] ??= load(id));
+  const model = await (loaded[id] ??= load(id).catch((e) => {
+    console.warn(`The hangar could not load ${id}.`, e);
+    return null;
+  }));
   if (!model) {
     loaded[id] = null;
     if (id === craft) {
@@ -115,7 +169,7 @@ async function show(moved) {
     return;
   }
   if (id !== craft) return; // another one was picked while this loaded
-  model.setSkin(paint);
+  if (paints) model.setSkin(paintOf(CRAFT[id]));
   for (const other of scene.children.filter((o) => o.userData.craft)) scene.remove(other);
   model.group.userData.craft = id;
   scene.add(model.group);
