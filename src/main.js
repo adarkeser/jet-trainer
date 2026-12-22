@@ -106,9 +106,7 @@ const CHASE_HEIGHT = 6.1;
 let chaseYaw = 0;
 let chasePitch = 0;
 const pitchLimit = Math.PI / 2 - 0.001;
-const inverseView = new THREE.Quaternion();
 const chaseDir = new THREE.Vector3();
-const localUp = new THREE.Vector3();
 const chaseShift = new THREE.Vector2();
 const CHASE_DISTANCE = 23.5;
 const COCKPIT_OFFSET = EYE;
@@ -326,15 +324,10 @@ function placeCamera(dt) {
     chasePitch += (pitch - chasePitch) * follow;
     camQuat.setFromEuler(euler.set(chasePitch, chaseYaw, 0));
 
-    // Translate the boom independently of its orientation. The bank visible
-    // from the camera moves the aircraft across frame and lifts it in a roll.
-    localUp.copy(fm.up).applyQuaternion(inverseView.copy(camQuat).invert());
-    const bank = localUp.x;
-    const side = clamp(8.8 * bank + 5 * fm.angVel.y * (1 - slide), -7, 7);
-    // Lift during a bank, then settle below center on either side of a roll.
-    // Leave a little more room for the downward-facing fin when inverted.
-    const inverted = Math.max(0, -localUp.y);
-    const lift = clamp(5.5 * bank * bank + 1.6 * inverted * inverted + 3.2 * fm.angVel.x * (1 - slide), 0, 5.5);
+    // Rolling never moves the camera: the jet turns in place on screen. Only yawing and
+    // pulling up shift it a little.
+    const side = clamp(5 * fm.angVel.y * (1 - slide), -7, 7);
+    const lift = clamp(3.2 * fm.angVel.x * (1 - slide), 0, 5.5);
     const response = 1 - Math.exp(-dt * 8);
     chaseShift.x += (side - chaseShift.x) * response;
     chaseShift.y += (lift - chaseShift.y) * response;
