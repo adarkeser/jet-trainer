@@ -43,7 +43,7 @@ Miss an opening and you are put back just before it. A crash does the same after
 Pick **Attack helicopter** (Hornbill) or **Scout helicopter** (Wren). W climbs and S sinks. With neither key it holds its height while level. Put the nose down to go forward: the rotor only pushes where it points, so a bank swings you sideways and costs height. W still climbs with the nose a little down, and dives once it is well down. Flat out it does about 390 km/h. For more, climb first and dive: 200 m of height gives about 440. To land, come down gently on flat ground and hold S. It takes off again with W.
 
 - **Attack helicopter**: 4 rockets per load on 1, a 30 mm gun that explodes on impact on 2. Heavier and tougher.
-- **Scout helicopter**: 2 rockets per load on 1, twin miniguns on 2. Smaller and quicker. It starts with the guns.
+- **Scout helicopter**: 2 rockets per load on 1, twin miniguns on 2. Smaller and quicker. It starts with the guns. They spray a cone and are strongest on soldiers within about 250 m, so get close.
 
 The two green split bars show where the rockets will land. In the scout's cockpit the small cross is the nose, the big open cross is where the guns hit and the middle of the I is where the rockets hit. Rockets reload in 4 seconds. Enemy jets on the island leave helicopters alone. In Push the road a hit costs a helicopter less health than a jet.
 

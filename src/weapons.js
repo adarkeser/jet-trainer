@@ -20,7 +20,14 @@ export const GUN = {
 // The scout helicopter's two miniguns, one on each side. They take turns and together fire as fast
 // as the jet's. The rounds are slow and heavy on purpose, so the helicopter's own motion and gravity
 // clearly move the place they hit away from the nose.
-export const SCOUT_GUN = { ...GUN, muzzleSpeed: 350, drop: 35, life: 2.6, spread: 0.0055, tracer: 4, twin: true };
+// A close range gun against soldiers: the rounds spread over a cone, so near by it sweeps a whole
+// group and far away most of them miss.
+export const SCOUT_GUN = {
+  ...GUN, muzzleSpeed: 350, drop: 35, life: 2.6, tracer: 4, twin: true,
+  cone: 1.5 * Math.PI / 180, // from the middle to the edge: 2.6 m at 100 m, 8 m at 300 m
+  soldier: 5, // damage to a soldier near by: two rounds are enough. Everything else takes the usual damage
+  close: 0.7, // s of flight, about 250 m: farther than this a soldier takes the usual damage too
+};
 
 // The attack helicopter's 30 mm chin gun: slow and heavy. In BF6 it is the gunner's. Flying
 // alone, it fires where the nose points.
@@ -119,9 +126,16 @@ export class Gun {
     const GUN = this.spec;
     const b = this.bullets.length >= MAX_BULLETS ? this.bullets.shift() : { p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0 };
     _d.copy(fm.fwd);
-    _d.x += (Math.random() - 0.5) * GUN.spread * 2;
-    _d.y += (Math.random() - 0.5) * GUN.spread * 2;
-    _d.z += (Math.random() - 0.5) * GUN.spread * 2;
+    if (GUN.cone) {
+      // Anywhere in a round cone, a bit denser in the middle.
+      const out = Math.tan(GUN.cone) * Math.random() ** 0.6;
+      const turn = Math.random() * Math.PI * 2;
+      _d.addScaledVector(fm.right, out * Math.cos(turn)).addScaledVector(fm.up, out * Math.sin(turn));
+    } else {
+      _d.x += (Math.random() - 0.5) * GUN.spread * 2;
+      _d.y += (Math.random() - 0.5) * GUN.spread * 2;
+      _d.z += (Math.random() - 0.5) * GUN.spread * 2;
+    }
     _d.normalize();
     b.v.copy(fm.velDir).multiplyScalar(fm.speed).addScaledVector(_d, GUN.muzzleSpeed);
     this.muzzle(fm, b.p, this.rounds % 2 ? 1 : -1).addScaledVector(b.v, age);
@@ -212,7 +226,8 @@ export class Gun {
       const hit = targets.hitTest(_p0, b.p);
       if (hit) {
         out.hits++;
-        if (targets.damage(hit, GUN.damage)) {
+        const close = GUN.soldier && hit.kind === 'soldier' && GUN.life - b.life < GUN.close;
+        if (targets.damage(hit, close ? GUN.soldier : GUN.damage)) {
           out.kills++;
           out.killed.push(hit.kind);
           out.at = hit.pos.clone();
