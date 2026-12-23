@@ -6,6 +6,7 @@ import { loadCraft } from './craft.js';
 import { Jet, Explosion, COCKPIT_LAYER, COCKPIT_VIEW_LAYER, EYE } from './jet.js';
 import { FlightModel, aimInputs, TUNING, applyJetType } from './flight.js';
 import { HeliFlightModel } from './heli-flight.js';
+import { HeliPhysicsModel } from './heli-physics.js';
 import { Helicopter, HELICOPTERS } from './helicopter.js';
 import { Rockets, ROCKETS } from './rockets.js';
 import { Bombs, bombGeometry, bombMaterial, BOMBS } from './bombs.js';
@@ -48,7 +49,8 @@ const world = mapId === 'gorge' ? createGorgeWorld(scene, renderer) : createWorl
 const jet = new Jet(scene, ...(query.get('jet') === 'old' ? [] : await Promise.all([loadStealth(), loadCraft('rook')])));
 const explosion = new Explosion(scene);
 const jetFm = new FlightModel();
-const heliFm = new HeliFlightModel();
+const heliFms = { old: new HeliFlightModel(), new: new HeliPhysicsModel() };
+const heliFm = () => heliFms[controls.config.heliModel];
 const helis = { heli: new Helicopter(scene, 'heli'), scout: new Helicopter(scene, 'scout') };
 let fm = jetFm; // how we fly: the jet's model or the helicopter's
 let craft = jet; // what is on screen
@@ -89,7 +91,7 @@ function loadout() {
 function setJetType(type) {
   const heli = HELICOPTERS[type];
   craft.hide();
-  fm = heli ? heliFm : jetFm;
+  fm = heli ? heliFm() : jetFm;
   craft = heli ? helis[type] : jet;
   weapon = heli?.first || 'gun';
   gun.setSpec(heli?.gun || GUN, heli?.muzzle || GUN_OFFSET);
@@ -99,7 +101,7 @@ function setJetType(type) {
     jet.setType(type);
     return;
   }
-  heliFm.setType(type);
+  for (const model of Object.values(heliFms)) model.setType(type);
   rockets.setPods(heli.pod, heli.rockets);
   // Its files are only fetched now. It can already fly while they arrive.
   craft.load().then((ok) => {
@@ -107,6 +109,17 @@ function setJetType(type) {
     toast.text = 'The helicopter could not be loaded. Check the connection and pick it again.';
     toast.until = performance.now() + 8000;
   });
+}
+
+// M: the other helicopter flight model takes over in mid air, to compare the two.
+function switchHeliModel() {
+  const from = fm;
+  controls.config.heliModel = controls.config.heliModel === 'new' ? 'old' : 'new';
+  controls.save();
+  fm = heliFm();
+  fm.takeOver(from);
+  toast.text = controls.config.heliModel === 'new' ? 'New flight model' : 'Old flight model';
+  toast.until = performance.now() + 2500;
 }
 const sfx = new Sfx();
 const stats = new Stats(renderer);
@@ -341,11 +354,14 @@ function pullUpWarning() {
 }
 
 function step(dt) {
+  controls.mouseSwipe = fm.physics?.mouse || 0;
   const inp = controls.sample(dt);
   if (controls.tapped('stats')) {
     controls.config.showStats = !controls.config.showStats;
     controls.save();
   }
+  const mTaken = Object.values(controls.config.keys).some((k) => k.includes('KeyM'));
+  if (fm.isHeli && !state.crashed && !mTaken && controls.pressed.has('KeyM')) switchHeliModel();
   if (controls.tapped('camera')) state.cameraMode = state.cameraMode === 'chase' ? 'cockpit' : 'chase';
   const inLane = lane && !room.active;
   if (controls.tapped('respawn') && !(inLane && state.crashed && lane.wait > 0 && !lane.over)) {
@@ -616,7 +632,7 @@ function placeCamera(dt) {
 // (a gamepad button cannot request pointer lock, browsers want a click for that).
 const graphics = createGraphics({ renderer, scene, camera, world });
 graphics.setQuality(controls.config.quality);
-createTuner({ world, graphics, sfx });
+createTuner({ world, graphics, sfx, heli: controls.config.jetType });
 
 const room = new Room(() => {
   score = room.active ? { shots: 0, hits: 0, kills: 0 } : soloScore;

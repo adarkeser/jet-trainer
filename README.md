@@ -40,7 +40,7 @@ Miss an opening and you are put back just before it. A crash does the same after
 
 ## Flying a helicopter
 
-Pick **Attack helicopter** (Hornbill) or **Scout helicopter** (Wren). W climbs and S sinks. With neither key it holds its height while level. Put the nose down to go forward: the rotor only pushes where it points, so a bank swings you sideways and costs height. W still climbs with the nose a little down, and dives once it is well down. Flat out it does about 390 km/h. For more, climb first and dive: 200 m of height gives about 440. To land, come down gently on flat ground and hold S. It takes off again with W.
+Pick **Attack helicopter** (Hornbill) or **Scout helicopter** (Wren). W climbs and S sinks. With neither key it holds its height while level. Put the nose down to go forward: the rotor only pushes where it points, so a bank swings you sideways and costs height. Speed comes from height: flat out it does about 530 km/h, a steep dive from 250 m with W about 650. A dive also gives you the speed to pull up again, but start early: from 450 km/h it takes about 80 to 90 m with W held. M switches to the older flight model and back in mid air. To land, come down gently on flat ground and hold S. It takes off again with W.
 
 - **Attack helicopter**: 4 rockets per load on 1, a 30 mm gun that explodes on impact on 2. Heavier and tougher.
 - **Scout helicopter**: 2 rockets per load on 1, twin miniguns on 2. Smaller and quicker. It starts with the guns. They spray a cone and are strongest on soldiers within about 250 m, so get close.
@@ -61,6 +61,7 @@ In the Fighter, brake and pitch hard up or down above 700 km/h, without the afte
 
 - `src/flight.js`: arcade flight model. Every feel number is in `TUNING` at the top (speeds, best turn band, turn rates, ceiling, afterburner seconds); `JET_TYPES` holds the attack jet's slower, heavier overrides. They are guesses, not measured from BF6.
 - `src/heli-flight.js`: how the helicopters fly, land and crash. Shared numbers are in `HELI`, what differs per helicopter is in `HELI_TYPES`.
+- `src/heli-physics.js`: the newer helicopter flight model, on by default: gravity, the rotor's push and the air, with no rules about angles. Numbers are in `PHYSICS`. M in flight switches between the two, and `?tune` has a slider for each number.
 - `src/helicopter.js`: which model, weapons, pilot's eye and camera each helicopter has (`HELICOPTERS`), and its cockpit. The model files load only when somebody flies one.
 - `src/rockets.js`: the rockets of the helicopters and jets, and the hit point the HUD shows. Numbers are in `ROCKETS`.
 - `src/controls.js`: key bindings, mouse handling, the presets (three for jets, two for helicopters). Settings save to localStorage.
@@ -92,7 +93,7 @@ In the Fighter, brake and pitch hard up or down above 700 km/h, without the afte
 - `src/match-view.js`: draws the lane game and connects it to the gun, bombs, HUD and radar.
 - `src/graphics.js`: rendering and the Performance and High modes (bloom, shadow quality, tree and cloud counts, resolution cap).
 - `src/free-camera.js`: look round a map without flying, shown only with `?free` in the address (`?map=gorge&free`). It goes through everything. The line at the bottom is the place and direction, and `&at=` with those numbers opens the same view.
-- `src/tuner.js`: look and sound tuner, shown only with `?tune` in the address. Sliders for exposure, sun, sky fill, haze and bloom, and one for each part of the sound, with a copy button for the values.
+- `src/tuner.js`: look, sound and helicopter tuner, shown only with `?tune` in the address. Sliders for exposure, sun, sky fill, haze and bloom, one for each part of the sound and the numbers of the newer helicopter model, with a reset button for each and a copy button for the values.
 - `src/stats.js`: performance overlay (P): fps, frame, page CPU and GPU time, JS memory, draw calls and GPU object counts.
 
 ## Control presets

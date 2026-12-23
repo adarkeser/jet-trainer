@@ -264,6 +264,7 @@ function presetConfig(id, base = {}) {
     profiles: base.profiles && typeof base.profiles === 'object' ? base.profiles : {},
     skin: knownSkin(base.skin), // paint of the stealth jet
     attackSkin: knownPaint(base.attackSkin), // paint of the attack jet
+    heliModel: base.heliModel === 'old' ? 'old' : 'new', // which helicopter flight model, M switches
     heliSkin: knownPaint(base.heliSkin), // and of the two helicopters
     scoutSkin: knownPaint(base.scoutSkin),
     map: base.map === 'parkour' ? 'gorge' : ['gorge', 'lane'].includes(base.map) ? base.map : 'island', // the gorge replaced the old parkour
@@ -338,6 +339,7 @@ export class Controls {
     this.mdy = 0;
     this.keyAxes = { pitch: 0, roll: 0, yaw: 0 };
     this.mouseAxes = { x: 0, y: 0 };
+    this.mouseSwipe = 0; // counts a second, set by the newer helicopter model. 0: the usual mouse
     // Gamepad state, refreshed by poll() once per frame.
     this.gamepad = null;
     this.padStyle = 'ps';
@@ -715,8 +717,12 @@ export class Controls {
 
     if (c.mouse === 'stick' && !freeLook) {
       const step = Math.max(dt, 1 / 500);
-      const tx = clamp((dx / step) * 0.0011 * c.sensX, -1.5, 1.5);
-      const ty = clamp((-dy / step) * 0.0011 * c.sensPitch * (c.invertY ? -1 : 1), -1.5, 1.5);
+      // The usual mouse reaches full at about 900 counts a second and stops there. With a swipe set,
+      // it bends toward full slowly instead, so slow and fast movements stay different.
+      const part = (counts, sens) => (this.mouseSwipe
+        ? Math.tanh((counts / step / this.mouseSwipe) * sens) : clamp((counts / step) * 0.0011 * sens, -1.5, 1.5));
+      const tx = part(dx, c.sensX);
+      const ty = part(-dy, c.sensPitch * (c.invertY ? -1 : 1));
       const mr = 1 - Math.exp(-dt * 30);
       this.mouseAxes.x += (tx - this.mouseAxes.x) * mr;
       this.mouseAxes.y += (ty - this.mouseAxes.y) * mr;

@@ -1,3 +1,5 @@
+// The first helicopter flight model. The newer one, without rules about angles, is heli-physics.js.
+// M switches between them in flight.
 // Arcade helicopter flight model in the Battlefield style, Helicopter Control Assist off.
 // Only two things move the heli: the rotor, which pushes along the heli's up axis as hard as the
 // collective (W and S) says, and gravity. With the collective in the middle the push holds the
@@ -144,6 +146,17 @@ export class HeliFlightModel {
     this.throttle = 0;
     this.landed = false;
     this.g = 1;
+  }
+
+  // Take over from the other helicopter model in the middle of a flight.
+  takeOver(from) {
+    this.position.copy(from.position);
+    this.quaternion.copy(from.quaternion);
+    this.vel.copy(from.vel);
+    this.velDir.copy(from.velDir);
+    this.angVel.copy(from.angVel);
+    for (const k of ['speed', 'thrust', 'collective', 'throttle', 'landed', 'g']) this[k] = from[k];
+    this.updateAxes();
   }
 
   updateAxes() {
