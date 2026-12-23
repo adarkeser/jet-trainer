@@ -185,9 +185,10 @@ const CHASE_DISTANCE = 23.5;
 const COCKPIT_OFFSET = EYE;
 // The outside camera leans back a little when a helicopter speeds up, climbs or drops, so the push
 // shows on screen. In steady flight it sits still.
-const HELI_LEAN = { perAcc: 0.018, max: 0.13, rate: 9 }; // of the camera distance per m/s2, at most, 1/s
+// It must start and stop softly: a quick lean looks like the helicopter jumping when W is pressed.
+const HELI_LEAN = { max: 0.08, full: 60, rate: 4 }; // at most this share of the camera distance, near it from this push (m/s2), how fast (1/s)
 const HELI_WIDE = { kmh: 420, chase: 14, cockpit: 10 }; // the view opens by this many degrees at this speed
-const lean = { ready: false, by: new THREE.Vector3(), last: new THREE.Vector3() };
+const lean = { ready: false, by: new THREE.Vector3(), speed: new THREE.Vector3(), last: new THREE.Vector3() };
 const HELI_TILT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.07);
 const _v = new THREE.Vector3();
 
@@ -516,12 +517,17 @@ function placeHeliCamera(dt) {
   if (!lean.ready) {
     lean.ready = true;
     lean.by.set(0, 0, 0);
+    lean.speed.set(0, 0, 0);
     lean.last.copy(fm.vel);
   }
   if (dt > 0) { // zero while paused
-    _v.copy(lean.last).sub(fm.vel).multiplyScalar(HELI_LEAN.perAcc * chase.z / dt).clampLength(0, HELI_LEAN.max * chase.z);
+    _v.copy(lean.last).sub(fm.vel).divideScalar(dt);
     lean.last.copy(fm.vel);
-    lean.by.lerp(_v, 1 - Math.exp(-dt * HELI_LEAN.rate));
+    _v.setLength(HELI_LEAN.max * chase.z * Math.tanh(_v.length() / HELI_LEAN.full));
+    // A soft spring toward it, so the camera has no sudden start either.
+    _v.sub(lean.by).multiplyScalar(HELI_LEAN.rate ** 2).addScaledVector(lean.speed, -2 * HELI_LEAN.rate);
+    lean.speed.addScaledVector(_v, dt);
+    lean.by.addScaledVector(lean.speed, dt);
   }
   swingChase(fm.fwd, 1 - Math.exp(-dt * 14), dt, false);
   camQuat.setFromEuler(euler.set(chasePitch, chaseYaw, 0));
