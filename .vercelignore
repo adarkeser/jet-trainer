@@ -1,0 +1,6 @@
+# The site needs none of these: the scripts that build the models, and texts for whoever works on the code.
+*.py
+*.md
+.claude
+models/stealth/chips.html
+cobra-recovery.html
