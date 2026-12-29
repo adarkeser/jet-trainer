@@ -113,11 +113,11 @@ const heliSpec = () => (fm.isHeli ? craft.spec : undefined);
 
 // The stealth jet drops its rockets from the bay under the body, left and right in turn.
 const JET_ROCKETS = { pod: new THREE.Vector3(1.1, -1.1, -1.5), count: 2 };
-// Which weapons an aircraft has: 1 picks the first, 2 the second. The gorge has a lock only a
+// Which weapons an aircraft has: 1 picks the first, 2 the second, 3 the third. The gorge has a lock only a
 // rocket opens, so the attack jet carries some there too.
 function loadout() {
   if (seated()) return ['gun'];
-  if (heliSpec()) return heliSpec().crewed ? ['rockets'] : ['rockets', 'gun'];
+  if (heliSpec()) return heliSpec().crewed ? ['rockets'] : CARRIERS.includes(flownCraft()) ? ['rockets', 'gun', 'missiles'] : ['rockets', 'gun'];
   if (CARRIERS.includes(flownCraft())) return world.run ? ['gun', 'rockets', 'missiles'] : ['gun', 'missiles'];
   if (!isAttack()) return ['gun', 'rockets'];
   return world.run ? ['gun', 'bombs', 'rockets'] : ['gun', 'bombs'];
@@ -156,6 +156,7 @@ function takeCraft() {
     gun.setSpec(spec.gun, spec.muzzle);
     heliFm.setType(type, spec, id);
     rockets.setPods(spec.pod, spec.rockets, spec.rocket);
+    missiles.offset.copy(spec.pod);
     craft.load().then((ok) => ok || failed()); // it can already fly while they arrive
     return;
   }
@@ -164,6 +165,7 @@ function takeCraft() {
   weapon = 'gun';
   gun.setSpec(GUN, GUN_OFFSET);
   rockets.setPods(JET_ROCKETS.pod, JET_ROCKETS.count);
+  missiles.offset.copy(JET_ROCKETS.pod);
   applyJetType(type, id);
   const show = (model) => {
     jet.setModel(type, model);
@@ -551,7 +553,7 @@ function useWeapons(dt, trigger) {
   noteKills(chase.killed);
   if (chase.kills) sfx.kills(chase.killed);
   if (chase.shots) {
-    sfx.missile();
+    sfx.missile(heli ? 0 : MISSILE.drop);
     controls.buzz(0.4, 0.6, 180);
   }
   if (chase.booms) sfx.boom(0.8, chase.at.distanceTo(fm.position));
@@ -658,11 +660,12 @@ function step(dt, realDt) {
   fx.hitAge += dt;
   fx.killAge += dt;
   fx.hurtAge += dt;
-  // 1 and 2 pick a weapon, F takes the next one.
+  // 1, 2 and 3 pick a weapon, F takes the next one.
   const heli = heliSpec();
   const weapons = loadout();
   if (controls.tapped('weapon1')) weapon = weapons[0];
   if (controls.tapped('weapon2')) weapon = weapons[1] || weapon;
+  if (controls.tapped('weapon3')) weapon = weapons[2] || weapon;
   if (controls.tapped('nextWeapon')) weapon = weapons[(weapons.indexOf(weapon) + 1) % weapons.length];
   const held = !!duel?.holding; // on the pad until the round starts
   const trigger = !state.crashed && !held && controls.held('fire');
@@ -1300,6 +1303,7 @@ function drawFrame(dt) {
       reload: Math.min(1, rockets.reloadT / ROCKETS.reload),
     } : null,
     missiles: {
+      carried: loadout().includes('missiles'),
       selected: weapon === 'missiles',
       ammo: missiles.ammo,
       capacity: MISSILE.count,

@@ -7,7 +7,7 @@
 // a message at the launch and fly a copy that hurts nobody, so the one who is chased sees it come.
 import * as THREE from 'three';
 
-export const CARRIERS = ['avocet'];
+export const CARRIERS = ['avocet', 'wren'];
 export const SEEKER = {
   range: 800, // m
   // It only locks on to what is inside a square around the nose, as you see it on screen. Half its
@@ -22,6 +22,10 @@ export const MISSILE = {
   count: 2,
   reload: 7, // s until one is back
   drop: 0.2, // s it falls before the motor lights
+  // From a helicopter it leaves its pod forward like a rocket, m/s, with the motor on. It may hover or even fly
+  // backward, and a missile that only falls would turn its nose down and lose the target.
+  shove: 90,
+  ahead: 60, // m/s it has forward at least
   burn: 2.4, // s
   push: 300, // m/s2
   top: 640, // m/s
@@ -204,14 +208,22 @@ export class Missiles {
     return m;
   }
 
+  // How it leaves an aircraft. heli: from a helicopter. carry: the aircraft's own speed.
+  leave(m, heli, carry, up) {
+    m.v.copy(carry);
+    if (!heli) return void m.v.addScaledVector(up, -7);
+    m.v.addScaledVector(m.d, Math.max(MISSILE.shove, MISSILE.ahead - carry.dot(m.d)));
+    m.clock = MISSILE.drop;
+  }
+
   launch(fm, carry) {
     _b.copy(this.offset);
     _b.x *= this.side;
     this.side = -this.side;
     _b.applyQuaternion(fm.quaternion).add(fm.position);
-    _c.copy(carry).addScaledVector(fm.up, -7);
     const [low, high] = FLARES.nerve;
-    const m = this.add(_b, _c, fm.fwd, this.target, { own: true, id: ++this.serial % 1000, nerve: low + Math.random() * (high - low) });
+    const m = this.add(_b, carry, fm.fwd, this.target, { own: true, id: ++this.serial % 1000, nerve: low + Math.random() * (high - low) });
+    this.leave(m, fm.isHeli, carry, fm.up);
     this.ammo--;
     if (this.target.slot != null) this.tell([MSG.launch, m.id, this.target.slot]);
   }
@@ -457,7 +469,8 @@ export class Missiles {
       const target = pilot(b);
       if (!shooter?.mesh || !target) return undefined;
       _a.set(0, 0, -1).applyQuaternion(shooter.mesh.quaternion);
-      this.add(shooter.pos, shooter.vel, _a, target, { from, id: a });
+      const m = this.add(shooter.pos, shooter.vel, _a, target, { from, id: a });
+      if (shooter.heli) this.leave(m, true, shooter.vel);
     } else if (type === MSG.end) {
       this.live = this.live.filter((x) => x.from !== from || x.id !== a); // our copy may be gone already
       const target = b ? pilot(c) : null;

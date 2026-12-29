@@ -959,9 +959,10 @@ export class Hud {
     this.text(`G ${s.fm.g.toFixed(1)}`, x, y + 50, { size: 16 });
     this.text(`Camera: ${s.cameraMode === 'chase' ? 'chase' : 'cockpit'}`, x, y + 72, { size: 14 });
     const r = s.rockets;
-    const weapon = !r.selected ? gunName : r.reloading ? `${r.name}, reloading` : `${r.name} ${r.ammo}/${r.capacity}`;
+    const m = s.missiles;
+    const weapon = m.selected ? (m.ammo ? `Lock-on missiles ${m.ammo}/${m.capacity}` : 'Lock-on missiles, reloading') : !r.selected ? gunName : r.reloading ? `${r.name}, reloading` : `${r.name} ${r.ammo}/${r.capacity}`;
     const { crewed, gunner } = s.heli;
-    this.text(crewed ? `${weapon}   (${gunner ? `${gunner} at the gun` : 'no gunner'})` : `Weapon: ${weapon}   (1 rockets, 2 gun)`, x, y - 24, { size: 14, weight: 700 });
+    this.text(crewed ? `${weapon}   (${gunner ? `${gunner} at the gun` : 'no gunner'})` : `Weapon: ${weapon}   (1 rockets, 2 gun${m.carried ? ', 3 missiles' : ''})`, x, y - 24, { size: 14, weight: 700 });
     this.flares(s, x, y - (s.skill ? 68 : 46));
     if (s.skill) {
       const { name, active, left } = s.skill;

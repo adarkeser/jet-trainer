@@ -1,6 +1,6 @@
 // The scout helicopter's HUD from the pilot's seat, after BF6's scout helicopter. A small cross
 // stays on the nose. A bigger sight shows where the shots really go: a wide open cross for the
-// guns, an I for the rockets. All sizes are in pixels on a screen 1125 high, measured on BF6.
+// guns, an I for the rockets. With missiles four marks move with the nose, as in the jets. All sizes are in pixels on a screen 1125 high, measured on BF6.
 const INK = '#f6f3c8';
 const WARN = '#ffb547';
 const DANGER = '#ff5d4d';
@@ -107,14 +107,15 @@ function controls(hud, s, u, X, Y, write) {
   write(`G${s.fm.g.toFixed(1)}`, -w - 24, y - 17, { align: 'right' });
 }
 
-// Both weapons on the right with an arrow at the one in use, and a bar for heat or reloading.
+// The weapons on the right with an arrow at the one in use, and a bar for heat or reloading.
 function weapons(s, u, X, Y, write, ctx) {
-  const { gun, rockets: r } = s;
+  const { gun, rockets: r, missiles: m } = s;
   const list = [
     [`${r.short} RKT ` + (r.reloading ? 'RELOAD' : `${r.ammo}/${r.capacity}`), r.selected, r.reloading ? r.reload : 0, WARN],
-    ['MINIGUN ' + (gun.overheated ? 'HOT' : 'READY'), !r.selected, gun.heat, gun.overheated ? DANGER : gun.heat > 0.75 ? WARN : INK],
+    ['MINIGUN ' + (gun.overheated ? 'HOT' : 'READY'), !r.selected && !m.selected, gun.heat, gun.overheated ? DANGER : gun.heat > 0.75 ? WARN : INK],
   ];
-  write(s.flares.left ? `FLARES ${Math.ceil(s.flares.left)}` : 'FLARES READY', 240, 221 + 2 * 38, { alpha: s.flares.left ? 0.6 : 1 });
+  if (m.carried) list.push([m.ammo ? `MISSILE ${m.ammo}/${m.capacity}` : 'MISSILE RELOAD', m.selected, 0, INK]);
+  write(s.flares.left ? `FLARES ${Math.ceil(s.flares.left)}` : 'FLARES READY', 240, 221 + list.length * 38, { alpha: s.flares.left ? 0.6 : 1 });
   list.forEach(([name, on, share, color], i) => {
     const y = 221 + i * 38;
     write(name, 240, y, { alpha: on ? 1 : 0.6 });
@@ -147,7 +148,8 @@ function sights(hud, s, u, X, Y) {
   const r = s.rockets;
   ctx.save();
   ctx.lineWidth = Math.max(1.6, 2.6 * u);
-  if (r.selected) {
+  if (s.missiles.selected) hud.missileSight(s, x, y);
+  else if (r.selected) {
     // The middle of the I is where the rocket hits.
     ctx.globalAlpha = r.reloading ? 0.4 : 1;
     hud.line([x, y - 29 * u], [x, y + 29 * u]);

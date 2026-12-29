@@ -680,11 +680,11 @@ export class Sfx {
     this.once(this.noise, { loud: 0.45 * loud, from: 3800, to: 260, fade: 0.55, echo: 0.2 });
   }
 
-  // A missile falls free, then its motor lights and it is gone.
-  missile() {
+  // A missile falls free, then its motor lights and it is gone. drop: s it falls.
+  missile(drop = 0.2) {
     if (!this.ctx) return;
     this.tone('sine', 120, 50, 0.35, 0.12);
-    this.once(this.noise, { loud: 0.6, delay: 0.2, from: 5200, to: 180, fade: 1.3, echo: 0.35 });
+    this.once(this.noise, { loud: 0.6, delay: drop, from: 5200, to: 180, fade: 1.3, echo: 0.35 });
   }
 
   // Flares leave in pairs: dull pops, each with a short fizz.

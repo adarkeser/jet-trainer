@@ -20,6 +20,7 @@ export const ACTIONS = [
   ['fire', 'Fire'],
   ['weapon1', 'Machine gun'],
   ['weapon2', 'Rockets, missiles or bombs'],
+  ['weapon3', 'Lock-on missiles (Wren)'],
   ['nextWeapon', 'Switch weapon'],
   ['afterburner', 'Afterburner'],
   ['skill', 'Skill (Gannet: dash)'],
@@ -45,6 +46,7 @@ const SHARED_KEYS = {
   fire: ['Mouse0', null],
   weapon1: ['Digit1', null],
   weapon2: ['Digit2', null],
+  weapon3: ['Digit3', null],
   nextWeapon: ['KeyF', null],
   skill: ['KeyX', null],
   flares: ['KeyR', null],
@@ -156,9 +158,9 @@ const copyProfile = (c) => JSON.parse(JSON.stringify(Object.fromEntries(PROFILE.
 // What the shared actions do in a helicopter. It has no afterburner.
 const HELI_ACTIONS = { weapon1: 'Rockets', weapon2: 'Gun', throttleUp: 'Climb', throttleDown: 'Sink' };
 // The pilot of an attack helicopter only has rockets: the gun is the gunner's.
-const NO_USE = { heli: ['afterburner', 'weapon1', 'weapon2', 'nextWeapon'], scout: ['afterburner'] };
+const NO_USE = { heli: ['afterburner', 'weapon1', 'weapon2', 'weapon3', 'nextWeapon'], scout: ['afterburner'] };
 export const actionsFor = (type) => (isHeliType(type)
-  ? ACTIONS.filter(([a]) => !NO_USE[type].includes(a)).map(([a, label]) => [a, HELI_ACTIONS[a] || label]) : ACTIONS.filter(([a]) => a !== 'skill')); // no jet has a skill yet
+  ? ACTIONS.filter(([a]) => !NO_USE[type].includes(a)).map(([a, label]) => [a, HELI_ACTIONS[a] || label]) : ACTIONS.filter(([a]) => a !== 'skill' && a !== 'weapon3')); // no jet has a skill yet, and a third weapon only in the gorge
 
 const KEY_NAMES = {
   Space: 'Space',
@@ -192,6 +194,7 @@ export const PAD_DEFAULTS = {
   nextWeapon: 'Pad3', // Triangle switches weapon
   weapon1: 'Pad14', // D-pad left: machine gun
   weapon2: 'Pad15', // D-pad right: bombs
+  weapon3: 'Pad12', // D-pad up
   afterburner: 'Pad10', // L3
   skill: 'Pad5', // R1
   flares: 'Pad4', // L1
@@ -249,10 +252,10 @@ function addSpaceFire(keys) {
   if (!used && !keys.fire[1]) keys.fire[1] = 'Space';
 }
 
-// Settings saved before there were skills or flares: where the player already uses that key or button, it stays theirs.
+// Settings saved before there were skills, flares or a third weapon: where the player already uses that key or button, it stays theirs.
 function yieldNew(keys, saved) {
   if (!saved) return;
-  for (const added of ['skill', 'flares']) {
+  for (const added of ['skill', 'flares', 'weapon3']) {
     if (added in saved) continue;
     const taken = Object.entries(keys).some(([action, k]) => action !== added && [k].flat().includes([keys[added]].flat()[0]));
     if (taken) keys[added] = Array.isArray(keys[added]) ? [null, null] : null;

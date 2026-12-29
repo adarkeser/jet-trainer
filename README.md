@@ -55,6 +55,8 @@ Pick **Canyon and forest** in the menu (or open `?map=canyon`). A giant map, sti
 
 **Avocet** carries two lock-on missiles on 2 instead of rockets. Four marks show where your nose points. An enemy jet, helicopter, drone or another pilot locks only inside a square 3 times as big as these marks, within 800 m and in plain sight. Smaller marks close in on it, and after about a second they turn red and the growl gets higher: press fire. Outside the square the lock runs down as fast as it built up, and goes on from there when the target is back inside. Once it is locked you can fire until it has run out. One missile takes 75 of a jet's 100 health. Each comes back after 7 seconds.
 
+**Wren** has two of the same missiles as its third weapon, on 3 (D-pad up on a controller).
+
 **Flares** are on every aircraft: R (L1 on a controller). Every missile that chases you goes for them, and nobody can lock on to you for 2.5 seconds. They are too late when the missile is closer than 70 m, and take 12 seconds to come back. Turning alone does not shake a missile off, but a hill, a building or a rock between you does. Enemy jets and helicopters have flares too. You hear and see three warnings: Locking, Locked, and Incoming with the distance and an arrow.
 
 Alone on the island the enemy jets fire missiles at you, one at a time, more often on harder levels. By the time the next one comes your flares are ready again. A hit takes 75 of your 100 health, which comes back slowly after 8 seconds, so on medium and hard two hits in a row shoot you down. They leave helicopters alone.

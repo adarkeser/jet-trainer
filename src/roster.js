@@ -4,7 +4,7 @@ import { PAINTS, SHELVES } from './skins.js';
 
 // The four kinds. They fly differently. Within one kind only the look differs, except for Swift
 // (JET_CRAFTS in flight.js), Stilt (PHYSICS_CRAFTS in heli-physics.js), Gannet (skills.js), Avocet
-// (missiles.js) and Wren (CRAFTS in helicopter.js).
+// (missiles.js) and Wren (missiles.js, and light rockets from CRAFTS in helicopter.js).
 // paint: where the settings keep the paint of the one that has several.
 export const SECTIONS = {
   fighter: { name: 'Stealth jets', one: 'Stealth jet', paint: 'skin' },
@@ -45,7 +45,7 @@ export const ROSTER = {
   skua: heli('heli', 'Skua', 'Two rotors on one mast', 27, -1.98),
   gannet: heli('heli', 'Gannet', 'Pusher propeller, can dash', 27, -1.86),
 
-  wren: heli('scout', 'Wren', 'Six light rockets, six paints', 15, -1.57, { paints: PAINTS }),
+  wren: heli('scout', 'Wren', 'Light rockets, lock-on missiles', 15, -1.57, { paints: PAINTS }),
   swallow: heli('scout', 'Swallow', 'Two stacked rotors and a propeller', 20, -1.62),
   potoo: heli('scout', 'Potoo', 'Stealth, fan in the tail', 20, -1.62),
   stilt: heli('scout', 'Stilt', 'Hollow and light, the quickest one', 18, -1.89),
