@@ -21,6 +21,7 @@ export const PHYSICS = {
   power: 3.1, // the rotor's push with W held, in g. In the middle it is 1 (holds the weight)
   sink: 1.1, // with S held the rotor lets go and pushes down this hard, in g, so S ends a climb as quickly as W ends a fall. Only toward the floor: none on its side or upside down
   sinkMax: 40, // m/s: the push down fades as the helicopter already sinks, and is gone at this speed. Gravity goes on alone
+  climbMax: 0, // m/s: with W held, the push up beyond the weight fades as the helicopter already climbs, and is gone at this speed. The first moment and the push along the ground stay. 0 is no limit
   swing: 1.75, // the rotor pushes this many times harder along the ground than up. An arcade number, the same at every angle
   washout: 260, // m/s: the faster air already runs through the rotor, the less it pushes. At this speed nothing is left
   spool: 11, // how fast the push follows W and S (1/s)
@@ -39,10 +40,11 @@ export const PHYSICS = {
   landSink: 25.5, // m/s: coming down onto the wheels faster than this costs health. S held from about 5 m still lands
 };
 
-// The scout (Wren) is lighter: it answers and turns quicker. Its rotor had 3.5 g, but then it shot up too fast for a duel.
+// The scout (Wren) is lighter: it answers and turns quicker. Its rotor had 3.5 g
+// and no limit on the climb, but then it shot up too fast for a duel.
 export const PHYSICS_TYPES = {
   heli: PHYSICS,
-  scout: { ...PHYSICS, power: 2.9, sink: 1.5, spool: 13, pitchRate: 72, rollRate: 105, yawRate: 95, pitchWeight: 4.5, rollWeight: 3.4, yawWeight: 3.5 },
+  scout: { ...PHYSICS, power: 2.9, climbMax: 50, sink: 1.5, spool: 13, pitchRate: 72, rollRate: 105, yawRate: 95, pitchWeight: 4.5, rollWeight: 3.4, yawWeight: 3.5 },
 };
 
 // Helicopters that fly differently from the rest of their kind, by their name in roster.js.
@@ -51,7 +53,7 @@ export const PHYSICS_CRAFTS = {
   // its open tail, so it can fly one way and keep its nose on something else.
   stilt: {
     ...PHYSICS_TYPES.scout,
-    power: 4.6, sink: 2.2, sinkMax: 50, spool: 20,
+    power: 4.6, climbMax: 0, sink: 2.2, sinkMax: 50, spool: 20,
     swing: 2.1, washout: 300, airNose: 0.0007, // these three make the top speed
     airSide: 0.0025, tail: 0.03, // the open frame
     pitchRate: 90, rollRate: 155, yawRate: 140, pitchWeight: 7, rollWeight: 7, yawWeight: 7,
@@ -121,6 +123,11 @@ export class HeliPhysicsModel extends HeliBody {
     const through = v.dot(this.up);
     const push = Math.max(this.thrust, 0) * P.gravity * thin * clamp(1 - through / P.washout, 0, 2);
     const acc = _acc.set(this.up.x * push * P.swing, this.up.y * push, this.up.z * push * P.swing);
+
+    // Holding W does not climb faster and faster. Squared, so the first moment keeps its strength.
+    if (P.climbMax && this.thrust > 1 && this.up.y > 0) {
+      acc.y -= this.up.y * push * (1 - 1 / this.thrust) * clamp(v.y / P.climbMax, 0, 1) ** 2;
+    }
 
     // S pushes straight down, at full strength when level and not at all from the side to upside
     // down. Pushing along the rotor's axis instead would lift it when upside down.

@@ -29,6 +29,7 @@ const HELI = [
   ['power', 'Rotor power (W)', 1.5, 8, 0.1],
   ['sink', 'Push down (S)', 0, 4, 0.1],
   ['sinkMax', 'S push ends at', 10, 120, 1],
+  ['climbMax', 'W climb ends at (0: no limit)', 0, 120, 1],
   ['spool', 'W and S snap', 1, 30, 0.1],
   ['swing', 'Sideways push', 1, 3, 0.05],
   ['washout', 'Rotor push ends at', 150, 500, 5],
