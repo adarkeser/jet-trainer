@@ -69,7 +69,7 @@ export const JET_TYPES = {
   },
   // The helicopters fly with their own model (heli-flight.js). They are here for the menu.
   heli: { name: 'Attack helicopter', summary: 'Hovers and lands. You fire four heavy rockets. A friend can sit in front and fire the 30 mm gun.', tuning: {} },
-  scout: { name: 'Scout helicopter', summary: 'Small and quick. Two heavy rockets on 1 (Wren has six light ones), twin miniguns on 2. Wren also has lock-on missiles on 3.', tuning: {} },
+  scout: { name: 'Scout helicopter', summary: 'Small and quick. Two heavy rockets on 1 (Wren has six light ones), twin miniguns on 2. Wren has a heavy rotary that spreads less, and lock-on missiles on 3.', tuning: {} },
 };
 // Single jets that fly differently from the rest of their kind, by their name in roster.js.
 export const JET_CRAFTS = {

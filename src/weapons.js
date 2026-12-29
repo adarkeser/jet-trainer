@@ -30,6 +30,12 @@ export const SCOUT_GUN = {
   close: 0.7, // s of flight, about 250 m: farther than this a soldier takes the usual damage too
 };
 
+// Wren's heavy rotary: the same rounds in a cone half as wide, so it reaches farther.
+export const HEAVY_ROTARY = {
+  ...SCOUT_GUN,
+  cone: 0.75 * Math.PI / 180, // 1.3 m at 100 m, 4 m at 300 m
+};
+
 // The attack helicopter's 30 mm gun: slow and heavy, a few shells and then a reload instead of heat.
 // The shells spread, so far away many of them miss. Only a gunner fires it, see gunner.js.
 export const HELI_GUN = {

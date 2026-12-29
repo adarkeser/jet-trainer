@@ -112,7 +112,7 @@ function weapons(s, u, X, Y, write, ctx) {
   const { gun, rockets: r, missiles: m } = s;
   const list = [
     [`${r.short} RKT ` + (r.reloading ? 'RELOAD' : `${r.ammo}/${r.capacity}`), r.selected, r.reloading ? r.reload : 0, WARN],
-    ['MINIGUN ' + (gun.overheated ? 'HOT' : 'READY'), !r.selected && !m.selected, gun.heat, gun.overheated ? DANGER : gun.heat > 0.75 ? WARN : INK],
+    [`${s.heli.gunShort} ${gun.overheated ? 'HOT' : 'READY'}`, !r.selected && !m.selected, gun.heat, gun.overheated ? DANGER : gun.heat > 0.75 ? WARN : INK],
   ];
   if (m.carried) list.push([m.ammo ? `MISSILE ${m.ammo}/${m.capacity}` : 'MISSILE RELOAD', m.selected, 0, INK]);
   write(s.flares.left ? `FLARES ${Math.ceil(s.flares.left)}` : 'FLARES READY', 240, 221 + list.length * 38, { alpha: s.flares.left ? 0.6 : 1 });

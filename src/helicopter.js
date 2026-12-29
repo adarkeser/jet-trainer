@@ -9,7 +9,7 @@ import { GlbHeli, isGlbHeli, loadGlbHeli } from './glb-heli.js';
 import { HELI_LOOKS, HORNBILL_TURRET } from './heli-looks.js';
 import { turnGun } from './chin-gun.js';
 import { ROSTER } from './roster.js';
-import { HELI_GUN, SCOUT_GUN } from './weapons.js';
+import { HEAVY_ROTARY, HELI_GUN, SCOUT_GUN } from './weapons.js';
 import { Trail } from './vapor.js';
 
 const v = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -17,11 +17,11 @@ const v = (x, y, z) => new THREE.Vector3(x, y, z);
 // What every helicopter of a kind has. rockets, rocket: how many, and which of ROCKET_KINDS. crewed: the gunner fires the gun, not the pilot. helmet: the HUD from the seat, see HELMETS in hud.js.
 const KINDS = {
   heli: { first: 'rockets', gun: HELI_GUN, crewed: true, rockets: 4, rocket: 'heavy', helmet: 'attack' },
-  scout: { first: 'gun', gun: SCOUT_GUN, gunName: 'Miniguns', rockets: 2, rocket: 'heavy', helmet: 'scout' },
+  scout: { first: 'gun', gun: SCOUT_GUN, gunName: 'Miniguns', gunShort: 'MINIGUN', rockets: 2, rocket: 'heavy', helmet: 'scout' },
 };
 // Single helicopters with other weapons than the rest of their kind.
 const CRAFTS = {
-  wren: { rockets: 6, rocket: 'light' },
+  wren: { gun: HEAVY_ROTARY, gunName: 'Heavy rotary', gunShort: 'ROTARY', rockets: 6, rocket: 'light' },
 };
 
 // The looks of Hornbill and Wren, also for their older versions. The fields every helicopter has are

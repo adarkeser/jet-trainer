@@ -1291,7 +1291,7 @@ function drawFrame(dt) {
       capacity: BOMBS.capacity,
       impact: weapon === 'bombs' && bombs.ammo > 0 && !state.crashed ? bombs.predictImpact(fm, impact) : null,
     } : null,
-    heli: fm.isHeli ? { landed: fm.landed, climb: fm.vel.y, gunName: heliSpec()?.gunName, helmet: heliSpec()?.helmet, crewed: heliSpec()?.crewed, gunner: room.gunnerOf(room.id)?.name } : null,
+    heli: fm.isHeli ? { landed: fm.landed, climb: fm.vel.y, gunName: heliSpec()?.gunName, gunShort: heliSpec()?.gunShort, helmet: heliSpec()?.helmet, crewed: heliSpec()?.crewed, gunner: room.gunnerOf(room.id)?.name } : null,
     gunner: seated() ? { pilot: withBot() ? botPilot.name : room.pilots[room.seat]?.name ?? '', riding: gunner.riding, yaw: gunner.mount.yaw, limits: gunner.spec?.turret.yaw, atEdge: gunner.atEdge } : null,
     rockets: loadout().includes('rockets') ? {
       selected: weapon === 'rockets',
