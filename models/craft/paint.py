@@ -28,22 +28,52 @@ class Craft:  # what a paint may ask about the aircraft
     def __init__(c, mod, name, pos, nor, part, names):
         c.mod, c.name = mod, name; c.x, c.s, c.z = [pos[..., i].astype(np.float64) for i in range(3)]; c.nx, c.ns, c.nz = [nor[..., i] for i in range(3)]; c.a = np.abs(c.x)
         moving = np.array([n.split('_')[0] in ('flap', 'aileron', 'stab', 'rudder') for n in names]+[False]); c.moving = moving[part]
-        c.s0, c.s1 = {'rook': (-9.3, 9.2), 'hornbill': (-7.2, 9.3), 'wren': (-2.7, 6.1)}[name]; c.t = (c.s-c.s0)/(c.s1-c.s0); c.unit = {'rook': 1, 'hornbill': .85, 'wren': .48}[name]
+        c.s0, c.s1 = {'rook': (-9.3, 9.2), 'hornbill': (-7.2, 9.3), 'wren': (-2.7, 5.3)}[name]; c.t = (c.s-c.s0)/(c.s1-c.s0); c.unit = {'rook': 1, 'hornbill': .85, 'wren': .48}[name]
         # wing: outside the body. fin: standing tail surfaces
         c.wing = {'rook': (c.a > 1.05) & (c.z < .12) & (c.s < 3) & (c.s > -2.6), 'hornbill': (c.a > .95) & (c.z < .2) & (c.s < .3) & (c.s > -1.5), 'wren': np.zeros(c.a.shape, bool)}[name]
-        c.fin = {'rook': (c.s > 6.3) & (c.a > 1.8), 'hornbill': (c.s > 7.0) | ((c.s > 6) & (c.a > .35)), 'wren': (c.s > 4.7) & ((c.a > .14) | (c.z < .38) | (c.z > .72))}[name]
+        c.fin = {'rook': (c.s > 6.3) & (c.a > 1.8), 'hornbill': (c.s > 7.0) | ((c.s > 6) & (c.a > .35)), 'wren': (c.s > 4.25) & ((c.a > .13) | (c.z < .40) | (c.z > .68))}[name]
         c.body = ~c.wing & ~c.fin
     def heat(c): return np.max([np.exp(-(((c.x-p[0])**2+((c.s-p[1])*np.where(c.s > p[1], .55, 1.0))**2+(c.z-p[2])**2)/r**2)) for p, r in c.mod.HEAT], 0)
 
 # ---- standard paints: one plain working colour scheme each
 def standard(c):
-    top, low, dark = {'rook': (C(.115,.125,.105), C(.235,.235,.205), C(.050,.056,.050)), 'hornbill': (C(.120,.095,.060), C(.155,.135,.095), C(.040,.044,.032)), 'wren': (C(.030,.036,.042), C(.050,.058,.064), C(.013,.015,.018))}[c.name]
+    if c.name != 'rook': return working(c)
+    top, low, dark = C(.115,.125,.105), C(.235,.235,.205), C(.050,.056,.050)
     u = c.unit; n = fbm(c.x/(2.4*u), c.s/(3.0*u), c.z/(2.0*u), 3); side = step(-.35, .05, c.nz+(n-.5)*.7)
     k = mix(np.broadcast_to(low, (*c.x.shape, 3)), top, side); k = mix(k, dark, step(.53, .56, n)*side)
-    if c.name == 'rook': k = mix(k, C(.35,.30,.06), step(7.42, 7.44, c.a)*step(7.66, 7.64, c.a)*.8)
-    if c.name == 'hornbill': k = mix(k, C(.42,.20,.025), (c.z > 1.7)*step(-3.55, -3.75, c.s)*.9)   # the horn's tip
-    if c.name == 'wren': k = mix(k, C(.40,.30,.04), near(c.s, [4.35], .10)*.8)
+    return mix(k, C(.35,.30,.06), step(7.42, 7.44, c.a)*step(7.66, 7.64, c.a)*.8)
+def working(c):
+    """The helicopters' plain paint: hard-edged camouflage over a paler belly, warning bands, stencils."""
+    u = c.unit; w = (fbm(c.x*2.6/u, c.s*2.6/u, c.z*2.6/u, 5)-.5)*.10; n = fbm(c.x/(1.9*u), c.s/(2.7*u), c.z/(1.9*u), 3)+w; m = fbm(c.x/(1.7*u)+7, c.s/(2.3*u)+3, c.z/(1.7*u), 12)+w
+    if c.name == 'hornbill': base, second, dark, low = C(.215,.158,.092), C(.082,.086,.046), C(.030,.032,.025), C(.255,.225,.170)
+    else: base, second, dark, low = C(.070,.082,.090), C(.036,.044,.051), C(.017,.020,.024), C(.105,.118,.125)
+    k = mix(np.broadcast_to(base, (*c.x.shape, 3)), second, step(.505, .515, n)); k = mix(k, dark, step(.555, .565, m)); k = mix(k, low, step(-.42, -.50, c.nz+(n-.5)*.9))
+    if c.name == 'hornbill':
+        k = mix(k, C(.46,.21,.022), (c.z > 1.7)*step(-3.55, -3.57, c.s)); k = mix(k, C(.02,.02,.018), (c.z > 1.7)*(near(c.s, [-3.50], .05) > .5))   # the horn's tip
+        fx, fs, fz = c.mod.FAN; r = np.hypot(c.s-fs, c.z-fz)-c.mod.FAN_R; hub = (c.a < .24)*(np.abs(c.nx) > .6); k = mix(k, C(.42,.045,.025), hub*step(.055, .062, r)*step(.112, .105, r))                      # keep clear of the fan
+    else:
+        k = mix(k, C(.52,.36,.035), step(3.80, 3.81, c.s)*step(3.98, 3.97, c.s)*(c.a < .2)); k = mix(k, C(.52,.36,.035), (c.s > 4.5)*(c.z > 1.1)*(c.a > .66)*1.)
+        k = mix(k, dark, step(.45, .55, c.nz)*(c.s < -1.0)*(c.a < .5))                                                                                                     # no glare in front of the pilots
+    for text, view, s, v, h, tone, lo, hi in getattr(c.mod, 'TEXT', ()): k = mix(k, C(*tone), write(c, text, view, s, v, h, lo, hi)*.9)
     return k
+
+# ---- stencils: letters as strokes on a 4 by 6 grid
+_O = [(1,0,3,0),(3,0,4,1),(4,1,4,5),(4,5,3,6),(3,6,1,6),(1,6,0,5),(0,5,0,1),(0,1,1,0)]
+FONT = {'O': _O, '0': _O, 'H': [(0,0,0,6),(4,0,4,6),(0,3,4,3)], 'R': [(0,0,0,6),(0,6,3,6),(3,6,4,5),(4,5,4,4),(4,4,3,3),(3,3,0,3),(2,3,4,0)], 'N': [(0,0,0,6),(0,6,4,0),(4,0,4,6)], 'B': [(0,0,0,6),(0,6,3,6),(3,6,4,5),(4,5,3,3),(3,3,0,3),(3,3,4,1.5),(4,1.5,3,0),(3,0,0,0)],
+    'I': [(2,0,2,6)], 'L': [(0,6,0,0),(0,0,4,0)], 'W': [(0,6,1,0),(1,0,2,4),(2,4,3,0),(3,0,4,6)], 'E': [(4,6,0,6),(0,6,0,0),(0,0,4,0),(0,3,3,3)], 'S': [(4,5,3,6),(3,6,1,6),(1,6,0,5),(0,5,0,4),(0,4,4,2),(4,2,4,1),(4,1,3,0),(3,0,1,0),(1,0,0,1)], 'T': [(0,6,4,6),(2,6,2,0)],
+    'P': [(0,0,0,6),(0,6,3,6),(3,6,4,5),(4,5,4,4),(4,4,3,3),(3,3,0,3)], 'C': [(4,5,3,6),(3,6,1,6),(1,6,0,5),(0,5,0,1),(0,1,1,0),(1,0,3,0),(3,0,4,1)], 'U': [(0,6,0,1),(0,1,1,0),(1,0,3,0),(3,0,4,1),(4,1,4,6)], '7': [(0,6,4,6),(4,6,1.5,0)], '1': [(1,5,2,6),(2,6,2,0)], '2': [(0,5,1,6),(1,6,3,6),(3,6,4,5),(4,5,4,4),(4,4,0,0),(0,0,4,0)], '>': [(0,3,4,3),(4,3,2,5),(4,3,2,1)], ' ': []}
+def faces(c, view, lo, hi):
+    """Which pixels a drawing seen from one direction lands on. S: both sides, T: from above, B: from below."""
+    return (np.abs(c.nx) > .5 if view == 'S' else c.nz > .5 if view == 'T' else c.nz < -.5) & (c.a >= lo) & (c.a <= hi)
+def write(c, text, view, s, v, h, lo, hi):
+    """s, v: the middle of the text. Reads the right way round on both sides of the body."""
+    g = h/6; right = c.x > 0; U = (np.where(right, s-c.s, c.s-s) if view == 'S' else np.where(right, s-c.s, c.s-s))/g; V = ((c.z if view == 'S' else c.a*1.)-v)/g+3; wide = len(text)*5.7-1.7; U = U+wide/2
+    on = faces(c, view, lo, hi) & (U > -1) & (U < wide+1) & (V > -1) & (V < 7); out = np.zeros(c.x.shape)
+    if not on.any(): return out
+    p, q = U[on], V[on]; d = np.full(p.shape, 9.)
+    for i, letter in enumerate(text):
+        for x0, y0, x1, y1 in FONT[letter]: x0, x1 = x0+i*5.7, x1+i*5.7; e, f = x1-x0, y1-y0; t = np.clip(((p-x0)*e+(q-y0)*f)/(e*e+f*f), 0, 1); d = np.minimum(d, np.hypot(p-x0-t*e, q-y0-t*f))
+    out[on] = step(.62, .42, d); return out
 
 def kintsugi(c):
     u = c.unit; w = lambda q: (fbm(c.x/(.9*u), c.s/(.9*u), c.z/(.9*u), q)-.5)*.75*u
@@ -136,15 +166,36 @@ def cutaway(c):
 PAINTS = {'standard': standard, 'kintsugi': kintsugi, 'night': night, 'thermal': thermal, 'quilt': quilt, 'cutaway': cutaway}
 STRENGTH = {'standard': 1, 'kintsugi': .45, 'night': .5, 'thermal': .55, 'quilt': .35, 'cutaway': .4}   # how much of the panel lines shows
 
-def finish(c, k, ao, how):
+def finish(c, k, ao, how, rub=None):
     """Panel lines, rivets, wear and the baked shadow, over any paint."""
     P = c.mod.PANELS; w = .013; L = near(c.s, P['s'], w)*c.body*(np.abs(c.ns) < .8); L = np.maximum(L, near(c.a, P['x'], w)*c.wing); L = np.maximum(L, near(c.z, P['z'], w)*c.body*(np.abs(c.nx) > .55)*(c.s > c.s0+.12*(c.s1-c.s0)))
     riv = near(c.s, [q+.07*d for q in P['s'] for d in (1, -1)], .009)*step(.25, .12, np.abs(((c.x+c.z)/.10) % 1-.5))*c.body
-    k = k*(1-.62*how*L-.35*how*riv)[..., None]; dirt = fbm(c.x*2.2, c.s*.8, c.z*2.2, 70); streak = fbm(c.x*9, c.s*.7, c.z*9, 74); k = k*(1+((dirt-.5)*.28+(streak-.5)*.20)*(.4+.6*how))[..., None]
+    k = k*(1-.62*how*L-.35*how*riv)[..., None]
+    if rub is not None: k = details(c, k, how, rub)
+    dirt = fbm(c.x*2.2, c.s*.8, c.z*2.2, 70); streak = fbm(c.x*9, c.s*.7, c.z*9, 74); k = k*(1+((dirt-.5)*.28+(streak-.5)*.20)*(.4+.6*how))[..., None]
     soot = np.clip(c.heat(), 0, 1)**2*(.30*how); k = k*(1-soot)[..., None]
     return k*(.42+.58*np.clip(ao, 0, 1)**.9)[..., None]
+def details(c, k, how, rub):
+    """What a flat skin needs to look built: hatches with their fasteners, vents, walkways, runs of dirt and worn edges."""
+    w = .011*max(c.unit, .72); grain = noise(c.x*70, c.s*70, c.z*70, 90)
+    for n, (view, s0, s1, v0, v1, kind, lo, hi) in enumerate(c.mod.HATCH):
+        v = c.z if view == 'S' else c.a; r = .05*min(1, (v1-v0)/.3); qs, qv = np.abs(c.s-(s0+s1)/2)-(s1-s0)/2+r, np.abs(v-(v0+v1)/2)-(v1-v0)/2+r; d = np.hypot(np.maximum(qs, 0), np.maximum(qv, 0))+np.minimum(np.maximum(qs, qv), 0)-r
+        on = faces(c, view, lo, hi) & (d < .05); inside = on*step(.003, -.003, d)
+        if kind == 'pad': k = mix(k, C(.028,.028,.026)*(.8+.5*grain)[..., None], inside*min(1, how*1.1)*.9); continue
+        if kind == 'vent':
+            t = ((v-v0)/(4.2*w)) % 1; k = k*(1-inside*(.86*step(.30, .42, t)*step(1.0, .90, t))*max(how, .6))[..., None]; k = k*(1+.35*inside*step(.22, .12, t)*how)[..., None]
+        else:
+            k = k*(1+inside*(h3(n, 3, 1)-.5)*.26*how)[..., None]; along = np.where(qs > qv, v, c.s); e = np.abs((along/(8*w)) % 1-.5)*8*w
+            k = k*(1-.55*how*on*step(w*.62, w*.30, np.hypot(e, d+3.0*w)))[..., None]
+        k = k*(1-.74*how*on*step(w, w*.4, np.abs(d)))[..., None]; k = k*(1+.42*how*on*step(w, w*.3, np.abs(d+1.5*w)))[..., None]                                         # the gap, and light on its lip
+        if view == 'S' and kind == 'hatch':  # oil and rain run down from the lower edge
+            run = (v < v0) & (v > v0-.42*c.unit) & (c.s > s0+.03) & (c.s < s1-.03) & faces(c, view, lo, hi); k = k*(1-.42*how*run*step(.50, .72, noise(c.s*26/c.unit, np.zeros(c.s.shape), n*3.+0*c.s, 81))*np.clip(1-(v0-v)/(.42*c.unit), 0, 1))[..., None]
+    fall = fbm(c.s*7/c.unit, c.x*2, c.z*.9/c.unit, 77); k = k*(1+(fall-.5)*.34*how*(np.abs(c.nx) > .4))[..., None]
+    dust = step(.1, -.9, c.nz)*fbm(c.x*1.6, c.s*1.6, c.z*1.6, 83); k = mix(k, C(.22,.18,.12), dust*.30*how)
+    chip = step(.030, .115, rub*(.25+1.7*fbm(c.x*9, c.s*9, c.z*9, 85))); lum = k.mean(-1, keepdims=True); k = mix(k, k*1.35+C(.10,.098,.088)*(.5+lum), chip*(.25+.55*how))
+    return k
 def pictures(mod, name, S, skins, N=2048):
-    pos, nor, part, names = kit.posmap(S, N); ao = kit.shade(S, N); c = Craft(mod, name, pos, nor, part, names); out = {}
+    pos, nor, part, names = kit.posmap(S, N); ao = kit.shade(S, N); rub = kit.edges(S, N) if hasattr(mod, 'HATCH') else None; c = Craft(mod, name, pos, nor, part, names); out = {}
     print('texture used:', round(float((part >= 0).mean()), 2))
-    for s in skins: out[s] = np.where((part >= 0)[..., None], finish(c, PAINTS[s](c), ao, STRENGTH[s]), .05).astype(np.float32)
+    for s in skins: out[s] = np.where((part >= 0)[..., None], finish(c, PAINTS[s](c), ao, STRENGTH[s], rub), .05).astype(np.float32)
     return out

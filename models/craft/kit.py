@@ -6,7 +6,7 @@ import numpy as np
 COL = {  # plain colours, linear
     'dark': (.018,.020,.023), 'black': (.004,.004,.005), 'metal': (.23,.225,.21), 'steel': (.10,.105,.11), 'tyre': (.012,.012,.012),
     'blade': (.022,.024,.026), 'tip': (.62,.40,.05), 'seat': (.055,.05,.04), 'suit': (.09,.11,.075), 'helmet': (.40,.41,.38), 'lens': (.02,.05,.07),
-    'store': (.12,.135,.10), 'red': (1,.05,.03), 'green': (.04,1,.2), 'glass': (.05,.07,.075), 'skin': (.2,.2,.2)}
+    'store': (.12,.135,.10), 'rim': (.34,.34,.31), 'burnt': (.115,.080,.058), 'pad': (.075,.066,.045), 'strap': (.17,.15,.10), 'red': (1,.05,.03), 'green': (.04,1,.2), 'glass': (.05,.07,.075), 'skin': (.2,.2,.2)}
 MATS = {}
 def mat(name):
     if name not in MATS:
@@ -86,8 +86,8 @@ def lathe(name, a, b, prof, seg=20, caps=(True, True), mats=None, **k):
     mesh(name, v, f, mats=m, **k)
 def rod(name, a, b, r, r2=None, seg=12, **k):
     L = float(np.linalg.norm(np.array(b, float)-np.array(a, float))); lathe(name, a, b, [(0, r), (L, r2 or r)], seg, **k)
-def ball(name, c, d, m, seg=18, **k):
-    v, f = rings([[(c[0]+d[0]*math.sin(p)*math.cos(q), c[1]+d[1]*math.cos(p), c[2]+d[2]*math.sin(p)*math.sin(q)) for q in np.arange(seg)*2*math.pi/seg] for p in np.linspace(.12, math.pi-.12, 11)]); mesh(name, v, f, m, **k)
+def ball(name, c, d, m, seg=18, rows=11, **k):
+    v, f = rings([[(c[0]+d[0]*math.sin(p)*math.cos(q), c[1]+d[1]*math.cos(p), c[2]+d[2]*math.sin(p)*math.sin(q)) for q in np.arange(seg)*2*math.pi/seg] for p in np.linspace(.12, math.pi-.12, rows)]); mesh(name, v, f, m, **k)
 
 T = [0, .012, .04, .10, .20, .32, .45, .58, .70, .82, .92, 1.]; H = [.02, .16, .34, .60, .86, .985, .99, .90, .72, .46, .22, .035]
 def foil(name, secs, place=lambda x, s, z: (x, s, z), group='hull', joint=None, gap=.02, m='skin', both=True):
@@ -110,6 +110,57 @@ def crew(c, lean=0, group='hull'):
     ball('helmet', (x, s, z), (.135,.155,.145), 'helmet'); ball('visor', (x, s-.05, z+.005), (.122,.125,.085), 'black'); ball('torso', (x, s+.03, z-.36), (.22,.15,.27), 'suit')
     for q in (-1, 1): ball('arm', (x+q*.23, s-.12, z-.38), (.07,.21,.08), 'suit')
     block('seat', s+.12, s+.27, x-.23, x+.23, z-.72, z+.10, .04, m='seat')
+
+# ---- cheap small parts: they carry the detail of the helicopters without many triangles
+def box(name, s0, s1, x0, x1, z0, z1, **k):
+    v, f = rings([[(x, s, z) for x, z in ((x0,z0),(x1,z0),(x1,z1),(x0,z1))] for s in (s0, s1)]); mesh(name, v, f, **k)
+def bar(name, pts, r, seg=5, **k):
+    """A bent tube through points. r: one radius, or one per point."""
+    P = [np.array(p, float) for p in pts]; R = r if hasattr(r, '__len__') else [r]*len(P); out = []; u = None
+    for i, p in enumerate(P):
+        d = P[min(i+1, len(P)-1)]-P[max(i-1, 0)]; d /= np.linalg.norm(d)
+        u = frame((0,0,0), d)[1] if u is None else u-d*(u@d); u /= np.linalg.norm(u); w = np.cross(d, u)
+        out.append([p+(u*math.cos(q)+w*math.sin(q))*R[i] for q in np.arange(seg)*2*math.pi/seg])
+    v, f = rings(out); mesh(name, v, f, **k)
+def plate(name, pts, t, axis=0, **k):
+    """A flat shape t metres thick. pts: corners in space. axis: 0 thick in x, 1 in s, 2 in z."""
+    n = np.zeros(3); n[axis] = t/2; v, f = rings([[np.array(p, float)+n*q for p in pts] for q in (-1, 1)]); mesh(name, v, f, **k)
+def pilot(c):
+    """A crew member with a third of the triangles of crew(). c is the helmet centre."""
+    x, s, z = c
+    ball('helmet', (x, s, z+.005), (.135,.155,.145), 'helmet', 14, 8); ball('visor', (x, s-.045, z-.005), (.122,.130,.080), 'black', 14, 6)
+    box('mask', s-.17, s-.08, x-.05, x+.05, z-.13, z-.045, m='dark')
+    slab('torso', [(s-.13, [(x-.15,z-.62),(x+.15,z-.62),(x+.17,z-.20),(x-.17,z-.20)]), (s-.04, [(x-.19,z-.64),(x+.19,z-.64),(x+.23,z-.14),(x-.23,z-.14)]), (s+.12, [(x-.18,z-.64),(x+.18,z-.64),(x+.21,z-.13),(x-.21,z-.13)])], .06, m='suit')
+    for q in (-1, 1):
+        bar('arm', [(x+q*.22,s+.03,z-.20),(x+q*.27,s-.05,z-.42),(x+q*.15,s-.32,z-.46)], [.065,.058,.045], 7, m='suit'); box('strap', s-.142, s-.125, x+q*.09-.022, x+q*.09+.022, z-.58, z-.19, m='strap')
+    block('seat', s+.12, s+.27, x-.23, x+.23, z-.72, z+.02, .04, m='seat'); block('headrest', s+.15, s+.25, x-.13, x+.13, z+.0, z+.14, .03, m='pad')
+def hub(c, n=5, k=1.0, low=.30):
+    """What turns above the mast: a hub with an arm per blade, links down to the tilting ring. low: how far down the ring is."""
+    x0, s0, z0 = c; at = lambda a, r, w, z: (x0+math.cos(a)*r-math.sin(a)*w, s0+math.sin(a)*r+math.cos(a)*w, z0+z)
+    lathe('hub', (x0,s0,z0-.13*k), (x0,s0,z0+.24*k), [(0,.15*k),(.04*k,.27*k),(.10*k,.29*k),(.19*k,.27*k),(.21*k,.17*k),(.29*k,.15*k),(.35*k,.09*k)], 15, mats=['dark','steel','steel','dark','metal','metal'], group='rotor', angle=30)
+    lathe('ring', (x0,s0,z0-low), (x0,s0,z0-low+.06*k), [(0,.24*k),(.01*k,.29*k),(.05*k,.29*k),(.06*k,.24*k)], 15, m='metal', group='rotor')
+    for i in range(n):
+        a = i*2*math.pi/n
+        bar('link', [at(a, .28*k, -.10*k, -low+.03*k), at(a, .66*k, -.17*k, -.01*k)], .020*k, 5, m='metal', group='rotor')
+        bar('horn', [at(a, .66*k, -.18*k, .0), at(a, .70*k, .02*k, .02*k)], .026*k, 5, m='steel', group='rotor')
+        bar('damper', [at(a, .30*k, .16*k, .05*k), at(a, .62*k, .15*k, .05*k), at(a, .92*k, .10*k, .04*k)], [.040*k,.040*k,.018*k], 6, m='rim', group='rotor')
+def blades(n, c, R, chord, k=1.0, group='rotor'):
+    """Blades with a thick root, a twist, a metal leading edge and swept paddle tips. They bend up toward the end."""
+    x0, s0, z0 = c
+    for i in range(n):
+        a = i*2*math.pi/n; C, Q = math.cos(a), math.sin(a)
+        def at(r, w0, w1, h, tw=0):
+            dz = .16*k*(r/R)**2; q = w1-w0; W = [(0,.1),(.10,.75),(.32,1),(.70,.55),(1,.08),(1,-.08),(.32,-.55),(.10,-.5)]
+            return [(x0+C*r-Q*(w0+q*u), s0+Q*r+C*(w0+q*u), z0+dz+h*y-(w0+q*u)*tw) for u, y in W]
+        secs = [(.22*k,-.10*k,.10*k,.060*k), (.60*k,-.075*k,.075*k,.055*k), (.74*k,-.10*k,.10*k,.065*k), (1.12*k,-.10*k,.11*k,.060*k), (1.50*k,-chord*.40,chord*.60,.045*k,.13), (R*.55,-chord*.40,chord*.60,.038*k,.08), (R*.86,-chord*.40,chord*.60,.030*k,.04), (R*.90,-chord*.52,chord*.56,.029*k,.03), (R*.94,-chord*.56,chord*.52,.027*k,.03), (R*.985,-chord*.26,chord*.62,.020*k,.02), (R,.02*k,chord*.62,.012*k,.02)]
+        v, f = rings([at(*q) for q in secs]); kind = ['steel','steel','dark','dark','blade','blade','blade','tip','blade','blade']; n8 = []
+        for j, m in enumerate(kind): n8 += [('steel' if j > 3 and q in (0, 7) else m) for q in range(8)]
+        mesh('blade', v, f, group=group, mats=n8+['steel','blade'], angle=40)
+        bar('pin', [(x0+C*.67*k,s0+Q*.67*k,z0-.09*k), (x0+C*.67*k,s0+Q*.67*k,z0+.11*k)], .045*k, 6, m='metal', group=group)
+def wheel(name, a, b, r, seg=18, **k):
+    """A tyre on a dished rim, from the inner side a to the outer side b."""
+    L = float(np.linalg.norm(np.array(b, float)-np.array(a, float)))
+    lathe(name, a, b, [(.02*L,.55*r),(.0,.80*r),(.10*L,.93*r),(.28*L,r),(.72*L,r),(.90*L,.93*r),(L,.80*r),(.96*L,.66*r),(.74*L,.60*r),(.70*L,.30*r),(1.02*L,.24*r),(1.06*L,.14*r)], seg, mats=['tyre']*7+['rim','dark','rim','metal'], **k)
 
 # ---- finishing: unwrap, position map, baked shading, export
 def finish():
@@ -169,6 +220,22 @@ def shade(S, N, samples=48):
     bpy.ops.object.bake(type='AO', margin=8, use_clear=True); a = np.zeros(N*N*4, np.float32); im.pixels.foreach_get(a)
     for o in bpy.data.objects: o.hide_render = False
     m.node_tree.nodes.remove(n); return a.reshape(N, N, 4)[..., 0]
+def edges(S, N, width=.022, samples=24):
+    """Where the paint would rub off: 1 on corners that stick out, 0 on flat skin. Baked by comparing the skin with a rounded copy."""
+    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = samples; im = bpy.data.images.new('edge', N, N, float_buffer=True); im.colorspace_settings.name = 'Non-Color'
+    m = mat('skin'); nt = m.node_tree; add = lambda kind: nt.nodes.new('ShaderNode'+kind); out = nt.nodes['Material Output']; old = out.inputs[0].links[0].from_socket
+    bev, geo, dot, ao, em, tex = add('Bevel'), add('NewGeometry'), add('VectorMath'), add('AmbientOcclusion'), add('Emission'), add('TexImage'); bev.samples = 8; bev.inputs['Radius'].default_value = width; dot.operation = 'DOT_PRODUCT'; tex.image = im; ao.inputs['Distance'].default_value = .12; ao.samples = 4
+    mul = add('Math'); mul.operation = 'MULTIPLY'; inv = add('Math'); inv.operation = 'SUBTRACT'; inv.inputs[0].default_value = 1
+    for a, b in ((bev.outputs[0], dot.inputs[0]), (geo.outputs['True Normal'], dot.inputs[1]), (dot.outputs['Value'], inv.inputs[1]), (inv.outputs[0], mul.inputs[0]), (ao.outputs['AO'], mul.inputs[1]), (mul.outputs[0], em.inputs[0]), (em.outputs[0], out.inputs[0])): nt.links.new(a, b)
+    nt.nodes.active = tex; tmp = []
+    for o in S:
+        for q in o.data.materials:
+            if q.name != 'skin' and q.name not in tmp:
+                tmp.append(q.name); e = q.node_tree.nodes.new('ShaderNodeTexImage'); e.image = bpy.data.images.new('junk', 8, 8); q.node_tree.nodes.active = e
+    bpy.ops.object.select_all(action='DESELECT'); [o.select_set(True) for o in S]; bpy.context.view_layer.objects.active = S[0]
+    bpy.ops.object.bake(type='EMIT', margin=4, use_clear=True); a = np.zeros(N*N*4, np.float32); im.pixels.foreach_get(a); nt.links.new(old, out.inputs[0])
+    for n in (bev, geo, dot, ao, em, tex, mul, inv): nt.nodes.remove(n)
+    return a.reshape(N, N, 4)[..., 0]
 def image(name, rgb):
     h, w = rgb.shape[:2]; a = np.ones((h, w, 4), np.float32); c = np.clip(rgb, 0, 1); a[..., :3] = np.where(c <= .0031308, c*12.92, 1.055*c**(1/2.4)-.055)
     im = bpy.data.images.new(name, w, h, alpha=False); im.pixels.foreach_set(a.ravel()); im.update(); return im  # row 0 is the bottom, as in the UVs
