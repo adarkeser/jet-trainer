@@ -34,6 +34,10 @@ export const SCOUT_GUN = {
 export const HEAVY_ROTARY = {
   ...SCOUT_GUN,
   cone: 0.75 * Math.PI / 180, // 1.3 m at 100 m, 4 m at 300 m
+  // The streams of the two guns cross like an X, this many m ahead. Then they go apart until each is `apart` m
+  // from the middle, and from there straight on. Without that end both would pass beside a target far away.
+  cross: 18,
+  apart: 2.2,
 };
 
 // The attack helicopter's 30 mm gun: slow and heavy, a few shells and then a reload instead of heat.
@@ -161,6 +165,7 @@ export class Gun {
   fire(fm, age) {
     const GUN = this.spec;
     const b = this.bullets.length >= MAX_BULLETS ? this.bullets.shift() : { p: new THREE.Vector3(), v: new THREE.Vector3(), d: new THREE.Vector3(), life: 0 };
+    const side = this.rounds % 2 ? 1 : -1;
     _d.copy(fm.fwd);
     if (GUN.cone) {
       // Anywhere in a round cone, a bit denser in the middle.
@@ -175,8 +180,15 @@ export class Gun {
     _d.normalize();
     carried(fm, b.v).addScaledVector(_d, GUN.muzzleSpeed);
     b.d.copy(_d); // where it points: the nose at first
-    this.muzzle(fm, b.p, this.rounds % 2 ? 1 : -1).addScaledVector(b.v, age);
+    this.muzzle(fm, b.p, side).addScaledVector(b.v, age);
     b.life = GUN.life - age;
+    b.inward = 0; // s it still flies toward the other side
+    if (GUN.cross) {
+      const speed = (GUN.muzzleSpeed * this.offset.x) / GUN.cross;
+      (b.across ??= new THREE.Vector3()).copy(fm.right).multiplyScalar(-side * speed);
+      b.p.addScaledVector(b.across, age);
+      b.inward = (this.offset.x + GUN.apart) / speed - age;
+    }
     b.number = this.rounds++;
     b.reach = 0;
     if (this.aboard) {
@@ -281,6 +293,10 @@ export class Gun {
       _p0.copy(b.p);
       b.v.y -= GUN.drop * dt;
       b.p.addScaledVector(b.v, dt);
+      if (b.inward > 0) {
+        b.p.addScaledVector(b.across, Math.min(dt, b.inward));
+        b.inward -= dt;
+      }
       b.life -= dt;
       const hit = targets.hitTest(_p0, b.p);
       if (hit) {
@@ -320,6 +336,7 @@ export class Gun {
       const seen = flown >= this.unseen;
       if (GUN.grows) _s.z = Math.min(GUN.tracer, Math.max(0.1, flown));
       _d.copy(b.d.lerp(_d.copy(b.v).normalize(), turn).normalize());
+      if (b.inward > 0) _d.addScaledVector(b.across, 1 / GUN.muzzleSpeed).normalize();
       _q.setFromUnitVectors(Z, _d);
       _p0.copy(b.p).addScaledVector(_d, -_s.z / 2);
       this.slip(b, fm, flown, _p0);
