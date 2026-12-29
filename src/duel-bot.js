@@ -10,6 +10,7 @@ import { Rockets, ROCKETS } from './rockets.js';
 import { Impact } from './impact.js';
 import { Ways } from './duel-ways.js';
 import { DUEL, FLAK } from './duel.js';
+import { SPOTS } from './duel-city.js';
 
 const DEG = Math.PI / 180;
 // react: s until it understands what it sees. error: degrees its aim wanders off. follow: s its idea of our
@@ -48,7 +49,10 @@ const AHEAD = 2.4; // s it looks ahead for walls
 const STEP = 0.1;
 const ROOM = 7; // m around it that must be free
 const PULL = 36; // m/s2, the hardest it speeds up or brakes along the ground
-const TILT = 70; // m/s3, how fast that push changes: measured on the flight model
+const TILT = 60; // m/s3, how fast that push changes at most
+const TURN = 3.8; // 1/s, how hard it turns toward the tilt it wants
+const LAG = 4; // 1/s, how fast the helicopter answers the stick
+const LEAD = 0.35; // s it thinks ahead when it straightens up, or it shoots past the speed it wants
 const TURNS = [0, 25, -25, 55, -55, 90, -90, 135, -135, 180].map((d) => d * DEG);
 
 export class DuelBot {
@@ -71,6 +75,8 @@ export class DuelBot {
     this.rockets.setPods(spec.pod, spec.rockets, spec.rocket);
     this.known = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), age: Infinity };
     this.goal = new THREE.Vector3();
+    this.push = { x: 0, z: 0 }; // m/s2 along the ground, from its tilt
+    this.turn = { x: 0, z: 0 }; // m/s3, how that changes
     this.wobble = new THREE.Vector3();
     this.lastDir = new THREE.Vector3();
     this.setLevel('medium');
@@ -141,6 +147,7 @@ export class DuelBot {
     if (foe) this.prey.list.push(foe);
     if (this.foeGun.alive) this.prey.list.push(this.foeGun);
 
+    this.feel(dt);
     this.watch(dt, foe, state);
     this.timer -= dt;
     if (this.timer <= 0) {
@@ -163,6 +170,20 @@ export class DuelBot {
     this.angle += dt * Math.PI * 6.2;
     this.show();
     return { firing: shots.shots > 0, launched, booms, at };
+  }
+
+  // Where its tilt pushes it, and how that is changing.
+  feel(dt) {
+    const { fm, push, turn } = this;
+    const k = (NUMBERS.gravity * NUMBERS.swing) / Math.max(0.5, fm.up.y);
+    const x = fm.up.x * k;
+    const z = fm.up.z * k;
+    if (dt > 0) {
+      turn.x = clamp((x - push.x) / dt, -TILT, TILT);
+      turn.z = clamp((z - push.z) / dt, -TILT, TILT);
+    }
+    push.x = x;
+    push.z = z;
   }
 
   // What is in the air flies on after it is gone.
@@ -267,8 +288,9 @@ export class DuelBot {
     const { fm, known, ways, mode, goal } = this;
     const fresh = known.age < BOT.forget;
     const there = fm.position.distanceTo(goal) < 24;
+    const hold = mode === 'hunt' ? (fresh ? 1.6 : 12) : 4; // s
     // A plan holds for a while, or it would turn round all the time.
-    if (this.way && !there && this.planAge < (mode === 'hunt' && fresh ? 1.6 : 4) && !this.stuckNow()) return;
+    if (this.way && !there && this.planAge < hold && !this.stuckNow()) return;
     this.planAge = 0;
     if (mode === 'repair') goal.copy(this.base.pad).setY(this.base.pad.y + 26);
     else this.choose(mode, fresh);
@@ -327,16 +349,19 @@ export class DuelBot {
         _a.z += Math.sin(turn) * r;
         _a.y = clamp(known.pos.y + between(-15, 50), ways.y0, ways.top);
       } else {
-        // It has no idea: it searches between the middle of the city and our base.
+        // It has no idea: it searches the places, and between the middle of the city and our base.
         const { x0, x1, z0, z1 } = this.world.bounds;
-        _a.set((x0 + x1) / 2, ways.y0 + between(30, 180), (z0 + z1) / 2).lerp(_b.copy(foeGun.pos).setY(_a.y), between(-0.2, 0.6));
-        _a.x += between(-190, 190);
-        _a.z += between(-190, 190);
+        const spot = k % 3 ? SPOTS[Math.floor(Math.random() * SPOTS.length)] : null;
+        if (spot) _a.set((x0 + x1) / 2 + spot[0], this.world.street + spot[1], (z0 + z1) / 2 + spot[2]);
+        else _a.set((x0 + x1) / 2, ways.y0 + between(30, 180), (z0 + z1) / 2).lerp(_b.copy(foeGun.pos).setY(_a.y), between(-0.2, 0.6));
+        const wide = spot ? 30 : 190;
+        _a.x += between(-wide, wide);
+        _a.z += between(-wide, wide);
       }
       const i = ways.near(_a);
       if (i < 0) continue;
       ways.place(i, _a);
-      let score = Math.random() * 0.6 - _a.distanceTo(fm.position) / (mode === 'hide' ? 110 : 260);
+      let score = Math.random() * 0.6 - _a.distanceTo(fm.position) / (mode === 'hide' ? 110 : fresh ? 260 : 900); // lost, it goes far too
       if (this.guards(_a, i)) score -= 4;
       if (fresh && !besieges) {
         const open = ways.sight(_a, known.pos);
@@ -436,23 +461,28 @@ export class DuelBot {
   }
 
   // How long it stays clear of walls when it now changes its speed to this one, up to the look ahead.
-  clearFor(speed) {
+  // late: s until it starts to change it.
+  clearFor(speed, late = 0) {
     const { fm, world } = this;
     const p = _a.copy(fm.position);
     const v = _b.copy(fm.vel);
     // Along the ground the push comes from the tilt, and the tilt takes time to change.
-    const k = (NUMBERS.gravity * NUMBERS.swing) / Math.max(0.5, fm.up.y);
-    let ax = fm.up.x * k;
-    let az = fm.up.z * k;
+    let { x: ax, z: az } = this.push;
+    let { x: jx, z: jz } = this.turn;
+    const answer = 1 - Math.exp(-LAG * STEP);
     for (let t = STEP; t <= AHEAD; t += STEP) {
-      let x = (speed.x - v.x) * 1.9;
-      let z = (speed.z - v.z) * 1.9;
+      let x = (speed.x - v.x - ax * LEAD) * 1.9;
+      let z = (speed.z - v.z - az * LEAD) * 1.9;
       const pull = Math.max(1, Math.hypot(x, z) / (PULL * 0.8)); // a bit worse than it is, to be safe
-      x = x / pull - ax;
-      z = z / pull - az;
-      const most = Math.max(1, Math.hypot(x, z) / (TILT * STEP));
-      ax += x / most;
-      az += z / most;
+      x = (x / pull - ax) * TURN;
+      z = (z / pull - az) * TURN;
+      const most = Math.max(1, Math.hypot(x, z) / TILT);
+      if (t > late) {
+        jx += (x / most - jx) * answer;
+        jz += (z / most - jz) * answer;
+      }
+      ax += jx * STEP;
+      az += jz * STEP;
       v.x += ax * STEP;
       v.z += az * STEP;
       v.y += clamp((speed.y - v.y) * 2.2, -20, 26) * STEP;
@@ -498,10 +528,12 @@ export class DuelBot {
   // Sticks for a speed. face: a place the nose turns to, or null for where it flies.
   steer(speed, face) {
     const { fm, stick } = this;
-    const pull = _a.set(speed.x - fm.vel.x, 0, speed.z - fm.vel.z).multiplyScalar(1.9);
+    const pull = _a.set(speed.x - fm.vel.x - this.push.x * LEAD, 0, speed.z - fm.vel.z - this.push.z * LEAD).multiplyScalar(1.9);
     if (pull.length() > PULL) pull.setLength(PULL);
     const rise = clamp((speed.y - fm.vel.y) * 2.4, -22, 30);
-    _up.set(pull.x / NUMBERS.swing, NUMBERS.gravity + rise, pull.z / NUMBERS.swing);
+    // Sinking and turning at once would tip it nearly on its side, and it shoots past. So it sinks less then.
+    const push = pull.length() / NUMBERS.swing;
+    _up.set(pull.x / NUMBERS.swing, Math.max(NUMBERS.gravity + rise, push * 1.1), pull.z / NUMBERS.swing);
     this.lift(_up.length() / NUMBERS.gravity);
     _up.normalize();
     const tip = _b.crossVectors(fm.up, _up);
@@ -581,7 +613,7 @@ export class DuelBot {
 
     // Out of here while it still can. It then flies clear before the next attack.
     this.measure();
-    if (this.clearFor(_want.set(0, 2, 0)) <= AHEAD || fm.speed > skill.speed * 1.3) {
+    if (this.clearFor(_want.set(0, 2, 0), 0.3) <= AHEAD || fm.speed > skill.speed * 1.3) {
       this.enter(gun.heat > 0.5 ? 'hide' : 'hunt');
       this.calm = 0.9;
     }
