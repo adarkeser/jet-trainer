@@ -713,7 +713,10 @@ export function createWorld(scene, renderer, { duel = false } = {}) {
 
   // Height on the drawn triangles themselves (not a smooth blend), so things stand exactly on
   // the ground you see. Each grid cell is split along the same diagonal as the terrain mesh.
-  function groundHeight(x, z) {
+  // y: how high whoever asks is. Only the duel's bases need it: a roof you land on counts as ground from above.
+  let decks = [];
+  function groundHeight(x, z, y) {
+    if (y !== undefined) for (const { pad, roof } of decks) if (y > pad.y - 5 && Math.abs(x - pad.x) < roof.x && Math.abs(z - pad.z) < roof.z) return pad.y;
     const fx = (x + HALF) / CELL;
     const fz = (z + HALF) / CELL;
     const ix = Math.floor(fx);
@@ -786,6 +789,7 @@ export function createWorld(scene, renderer, { duel = false } = {}) {
   // Town, airfield, base, industrial area, villages and radar station.
   const { sets, rooftops } = buildPlaces(scene, sites, { groundHeight, lightAt, rand, time });
   const townSite = sites.find((x) => x.kind === 'town');
+  if (duel) decks = townSite.city.bases;
   const town = townSite ? new THREE.Vector2(townSite.x, townSite.z) : null;
 
   // Clouds: soft billboards, lit from above and hazed like everything else.
@@ -894,7 +898,7 @@ export function createWorld(scene, renderer, { duel = false } = {}) {
   const middle = townSite?.city?.site;
   return {
     // The duel's bases: where each pilot starts and lands to repair, and where the anti-air gun stands.
-    ...(duel && { bases: townSite.city.bases, noTargets: true, bounds: { x0: middle.x - DUEL_EDGE, x1: middle.x + DUEL_EDGE, z0: middle.z - DUEL_EDGE, z1: middle.z + DUEL_EDGE } }),
+    ...(duel && { bases: townSite.city.bases, street: townSite.city.ground, noTargets: true, bounds: { x0: middle.x - DUEL_EDGE, x1: middle.x + DUEL_EDGE, z0: middle.z - DUEL_EDGE, z1: middle.z + DUEL_EDGE } }),
     groundHeight,
     slopeAt,
     town,

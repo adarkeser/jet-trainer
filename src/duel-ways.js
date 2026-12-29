@@ -1,5 +1,5 @@
 // Ways through the duel's city for its bot: which places in the air are free, and how to get from one to
-// another round the corners, under the raised road and through the station. No drawing, runs in Node.
+// another round the corners, through the hollow tower and the other places. No drawing, runs in Node.
 import * as THREE from 'three';
 
 const SIDE = 16; // m, a cell along the ground
@@ -25,7 +25,7 @@ export class Ways {
     const { x0, x1, z0, z1 } = world.bounds;
     this.x0 = x0 + MARGIN;
     this.z0 = z0 + MARGIN;
-    this.y0 = world.bases[0].pad.y + LOW;
+    this.y0 = world.street + LOW;
     this.nx = Math.floor((x1 - x0 - 2 * MARGIN) / SIDE);
     this.nz = Math.floor((z1 - z0 - 2 * MARGIN) / SIDE);
     const n = this.nx * this.nz * LAYERS;

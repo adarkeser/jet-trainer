@@ -58,6 +58,7 @@ export class DuelBot {
     this.game = game;
     this.ways = new Ways(world);
     this.fm = new BotModel('scout');
+    this.under = (x, z) => world.groundHeight(x, z, this.fm.position.y);
     this.impact = new Impact(world);
     this.stick = { pitch: 0, roll: 0, yaw: 0, collective: 0 };
     this.target = { kind: 'heli', heli: 'scout', name: 'Bot', pos: this.fm.position, vel: this.fm.vel, radius: 4.5, alive: false, mesh: new THREE.Object3D() };
@@ -85,7 +86,7 @@ export class DuelBot {
     this.base = base;
     this.foeGun = foeGun;
     fm.reset(base.pad, base.heading);
-    fm.position.y -= fm.wheelHeight(this.world.groundHeight);
+    fm.position.y -= fm.wheelHeight(this.under);
     this.target.alive = this.target.mesh.visible = true;
     this.gun.clear();
     this.rockets.reset();
@@ -154,7 +155,7 @@ export class DuelBot {
     _before.copy(fm.position);
     fm.update(dt, this.stick);
     const touch = this.impact.update(dt, fm, _before);
-    fm.touchGround(dt, this.world.groundHeight);
+    fm.touchGround(dt, this.under);
     if (touch?.damage) this.game.scrape(touch.damage);
     const shots = this.gun.update(dt, fm, trigger, this.prey);
     const { shots: launched, booms, at } = this.rockets.update(dt, fm, salvo);
@@ -246,7 +247,7 @@ export class DuelBot {
       return this.plan();
     }
     // Hunting.
-    if (this.sees && !hot && this.calm <= 0 && far < BOT.shoot && far > BOT.tooClose && fm.position.y > this.base.pad.y + 14) return this.enter('attack');
+    if (this.sees && !hot && this.calm <= 0 && far < BOT.shoot && far > BOT.tooClose && fm.position.y > this.world.street + 14) return this.enter('attack');
     if (threat && this.startled > 0) return this.enter('hide');
     if (fresh && skill.rockets && this.foeGun.alive && known.pos.distanceTo(this.foeGun.pos) < 170 && !this.rockets.reloading) {
       const from = fm.position.distanceTo(this.foeGun.pos);
@@ -311,13 +312,13 @@ export class DuelBot {
         const r = between(40, 190);
         _a.x += Math.cos(turn) * r;
         _a.z += Math.sin(turn) * r;
-        _a.y = clamp(_a.y + between(-50, 25), ways.y0, ways.y0 + 110);
+        _a.y = clamp(_a.y + between(-50, 25), ways.y0, ways.y0 + 190);
       } else if (besieges) {
         _a.copy(foeGun.pos);
         const r = between(FLAK.range + 30, 500);
         _a.x += Math.cos(turn) * r;
         _a.z += Math.sin(turn) * r;
-        _a.y = ways.y0 + between(10, 90);
+        _a.y = ways.y0 + between(40, 170);
       } else if (fresh) {
         // Round us, where we will be in a moment.
         _a.copy(known.pos).addScaledVector(known.vel, 1);
@@ -328,7 +329,7 @@ export class DuelBot {
       } else {
         // It has no idea: it searches between the middle of the city and our base.
         const { x0, x1, z0, z1 } = this.world.bounds;
-        _a.set((x0 + x1) / 2, ways.y0 + between(5, 80), (z0 + z1) / 2).lerp(_b.copy(foeGun.pos).setY(_a.y), between(-0.2, 0.6));
+        _a.set((x0 + x1) / 2, ways.y0 + between(30, 180), (z0 + z1) / 2).lerp(_b.copy(foeGun.pos).setY(_a.y), between(-0.2, 0.6));
         _a.x += between(-190, 190);
         _a.z += between(-190, 190);
       }
@@ -574,7 +575,7 @@ export class DuelBot {
     const bank = Math.atan(clamp((slide - now) * 1.6, -26, 26) / (NUMBERS.gravity * NUMBERS.swing));
     stick.roll = clamp(((bank + Math.asin(clamp(fm.right.y, -1, 1))) * 4) / (NUMBERS.rollRate * DEG), -1, 1);
     // A little above us, never down into the street.
-    const height = Math.max(at.y + (siege ? 0 : 14), this.base.pad.y + 20) - fm.position.y;
+    const height = Math.max(at.y + (siege ? 0 : 14), this.world.street + 20) - fm.position.y;
     const rise = clamp((clamp(height, -12, 14) - fm.vel.y) * 2.4, -20, 28);
     this.lift((1 + rise / NUMBERS.gravity) / Math.max(0.45, fm.up.y));
 

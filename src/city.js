@@ -229,7 +229,7 @@ export function planCity(site, duel = false) {
     group = [];
     groups.push(group);
   };
-  const places = duel ? duelPlaces({ box, clutter, corners, part, rand: mulberry32(1212), styles: { CURTAIN, PUNCHED, PIERS, RIBBON, PLAIN } }) : null;
+  const places = duel ? duelPlaces({ box, clutter, corners, part, rand: mulberry32(1212), styles: { CURTAIN, PUNCHED, PIERS, RIBBON, PLAIN }, landmarks: { ...landmarks } }) : null;
   Object.assign(landmarks, places?.blocks);
 
   const lots = [];
@@ -311,7 +311,7 @@ export function planCity(site, duel = false) {
 
   if (places) {
     places.rest();
-    // No trees inside the fallen tower and its rubble.
+    // No trees inside legs and walls that stand on the avenues.
     const low = boxes.filter((b) => b.solid && b.y0 < ground + 10);
     const free = trees.filter(([x, , z]) => !low.some((b) => Math.abs(x - b.x) < b.sx / 2 + 3 && Math.abs(z - b.z) < b.sz / 2 + 3));
     trees.splice(0, trees.length, ...free);
@@ -337,7 +337,7 @@ export function planCity(site, duel = false) {
   const plan = { site, ground, boxes, roofs, masts, lamps, trees, posts, blocks, sets, rooftops, tallest: 580, skyline: { x: site.x, z: site.z, r: CITY.r + 80, top: 440 } };
   if (places) {
     const at = ([x, y, z]) => new THREE.Vector3(site.x + x, ground + y, site.z + z);
-    plan.bases = places.bases.map(({ heading, pad, gun }) => ({ heading, pad: at(pad), gun: at(gun) }));
+    plan.bases = places.bases.map(({ heading, pad, gun, roof }) => ({ heading, pad: at(pad), gun: at(gun), roof }));
   }
   plan.shade = castShadows(plan);
   return plan;
@@ -675,7 +675,7 @@ roughnessFactorCity = mix(0.95, 0.8, max(inX, inZ));`,
 }
 
 // Cars that drive along every street, moved by the graphics card.
-function traffic({ site, ground, bases }, dress, instances) {
+function traffic({ site, ground }, dress, instances) {
   const rand = mulberry32(77);
   const cars = [];
   const mids = [0];
@@ -686,7 +686,6 @@ function traffic({ site, ground, bases }, dress, instances) {
     for (const lane of mid ? [4.3, 11.5] : [13.5, 22.5, 31]) {
       for (const way of [-1, 1]) {
         for (const across of [false, true]) {
-          if (bases && across && !mid) continue; // the fallen tower lies there
           const speed = 9 + rand() * 7;
           for (let s = rand() * 50; s < long * 2; s += 22 + rand() * 75) cars.push({ mid, lane, way, across, long, s, speed });
         }

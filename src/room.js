@@ -79,7 +79,8 @@ export class Room {
   get active() { return this.id !== null; }
 
   // Pages on the duel map only meet each other.
-  get channel() { return this.duel ? CHANNEL + '-duel' : CHANNEL; }
+  // The number after duel: raise it when the duel's city changes, so nobody flies in an older one.
+  get channel() { return this.duel ? CHANNEL + '-duel2' : CHANNEL; }
 
   // The pilot whose gunner we are, or null when we fly ourselves.
   get seat() { return this.pilots[this.id]?.seat ?? null; }

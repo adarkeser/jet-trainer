@@ -58,14 +58,14 @@ class Base {
     this.pad = base.pad;
     const lamp = this.lamps = new THREE.MeshBasicMaterial();
     const slab = new THREE.Mesh(new THREE.PlaneGeometry(26, 26).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map, roughness: 0.95, envMapIntensity: 0.4 }));
-    slab.position.copy(base.pad).y += 0.42; // over the street, which is drawn a little above the ground
+    slab.position.copy(base.pad).y += 0.06;
     slab.receiveShadow = true;
     scene.add(slab);
     const bulbs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.35, 0.5), lamp, 16);
     for (let i = 0; i < 16; i++) {
       const u = -13 + ((i % 4) * 26) / 4;
       const [x, z] = [[u, -13], [13, u], [-u, 13], [-13, -u]][Math.floor(i / 4)];
-      bulbs.setMatrixAt(i, _m.makeTranslation(base.pad.x + x, base.pad.y + 0.6, base.pad.z + z));
+      bulbs.setMatrixAt(i, _m.makeTranslation(base.pad.x + x, base.pad.y + 0.2, base.pad.z + z));
     }
     scene.add(bulbs);
 
@@ -422,7 +422,7 @@ export class DuelGame {
   repair(dt, fm, alive) {
     const { duel, me } = this;
     const { pad } = this.world.bases[duel.baseOf(me)];
-    this.overPad = Math.hypot(fm.position.x - pad.x, fm.position.z - pad.z) < DUEL.pad;
+    this.overPad = Math.hypot(fm.position.x - pad.x, fm.position.z - pad.z) < DUEL.pad && fm.position.y > pad.y - 2;
     const can = duel.fighting && alive && fm.landed && this.overPad && duel.repairs[me] > 0 && duel.health[me] < DUEL.health;
     if (!can) {
       this.waited = 0;
