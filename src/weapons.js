@@ -37,6 +37,13 @@ export const HEAVY_ROTARY = {
   // The streams of the two guns cross like an X, this many m ahead, in straight lines. The closer it is, the
   // sooner they are so far apart that both pass beside a target.
   cross: 60,
+  // How they look, after a BF6 clip from Adar: thin needles in pairs, one from each gun, with long gaps. Only the
+  // drawing: every round still flies and hits.
+  shown: 5, // one pair in this many is drawn, so about 35 m apart
+  needle: 0.0026, // thickness as a share of the distance, so they are as thin on the screen near by as far away
+  glow: '#ffa898', bright: 5, // so bright that the middle turns white and only the glow round it is red
+  flash: 0.22, // size of the light at the muzzle. The usual one hid the rounds from the pilot's seat
+  grows: true,
 };
 
 // The attack helicopter's 30 mm gun: slow and heavy, a few shells and then a reload instead of heat.
@@ -76,6 +83,9 @@ const MAX_BULLETS = 400;
 const TRACER_LENGTH = 7; // rounds are about 12 m apart, so the stream has short gaps
 export const GUN_OFFSET = new THREE.Vector3(1.3, 0.35, -1.6); // right wing root, like an F-22
 const Z = new THREE.Vector3(0, 0, 1);
+const GLOW = '#ffcf6e';
+const BRIGHT = 2.5;
+const NEEDLE = [0.003, 0.4]; // m: never thinner or thicker than this
 const THIN = new THREE.BoxGeometry(0.16, 0.16, 1);
 const ROUND = new THREE.CylinderGeometry(0.08, 0.04, 1, 12).rotateX(Math.PI / 2); // for thick ones: a box shows its corners
 const DIRT = new THREE.Color('#8c7b66');
@@ -119,11 +129,20 @@ export class Gun {
     this.aboard = false; // the camera sits on this gun, see `slip`
     this.rounds = 0;
 
-    this.tracers = new THREE.InstancedMesh(
-      THIN,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffcf6e').multiplyScalar(2.5), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
-      MAX_BULLETS,
-    );
+    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(GLOW).multiplyScalar(BRIGHT), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.needle = { value: 0 }; // 0: as thick as the shape is, else see `needle` in HEAVY_ROTARY
+    glow.onBeforeCompile = (shader) => {
+      shader.uniforms.needle = this.needle;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float needle;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          if (needle > 0.0) {
+            float away = length((modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, position.z, 1.0)).xyz);
+            transformed.xy = sign(position.xy) * 0.5 * clamp(away * needle, ${NEEDLE[0].toFixed(3)}, ${NEEDLE[1].toFixed(3)});
+          }`);
+    };
+    glow.customProgramCacheKey = () => 'tracer';
+    this.tracers = new THREE.InstancedMesh(THIN, glow, MAX_BULLETS);
     this.tracers.frustumCulled = false;
     this.tracers.count = 0;
     scene.add(this.tracers);
@@ -151,6 +170,8 @@ export class Gun {
     this.spec = spec;
     this.offset = offset;
     this.tracers.geometry = spec.thick ? ROUND : THIN;
+    this.tracers.material.color.set(spec.glow || GLOW).multiplyScalar(spec.bright || BRIGHT);
+    this.needle.value = spec.needle || 0;
     this.clear();
   }
 
@@ -278,7 +299,7 @@ export class Gun {
     this.flash.visible = this.firing && !this.unseen;
     if (this.firing) {
       this.muzzle(fm, this.flash.position, Math.random() < 0.5 ? 1 : -1).addScaledVector(fm.fwd, 0.8);
-      this.flash.scale.setScalar(0.6 + Math.random() * 0.8);
+      this.flash.scale.setScalar((0.6 + Math.random() * 0.8) * (GUN.flash || 1));
     }
 
     let alive = 0;
@@ -321,12 +342,14 @@ export class Gun {
     let drawn = 0;
     for (let i = 0; i < alive; i++) {
       const b = this.bullets[i];
-      const flown = (GUN.life - b.life) * GUN.muzzleSpeed;
-      const seen = flown >= this.unseen;
+      // The two rounds of a pair leave one after the other. The first is drawn a bit back, so they fly side by side.
+      const back = GUN.shown && b.number % 2 === 0 ? GUN.muzzleSpeed / GUN.rate : 0;
+      const flown = (GUN.life - b.life) * GUN.muzzleSpeed - back;
+      const seen = flown >= this.unseen && !(GUN.shown && (b.number >> 1) % GUN.shown);
       if (GUN.grows) _s.z = Math.min(GUN.tracer, Math.max(0.1, flown));
       _d.copy(b.d.lerp(_d.copy(b.v).normalize(), turn).normalize());
       _q.setFromUnitVectors(Z, _d);
-      _p0.copy(b.p).addScaledVector(_d, -_s.z / 2);
+      _p0.copy(b.p).addScaledVector(_d, -_s.z / 2 - back);
       this.slip(b, fm, flown, _p0);
       _m.compose(_p0, _q, _s);
       if (seen) this.tracers.setMatrixAt(drawn++, _m);
