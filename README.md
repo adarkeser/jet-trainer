@@ -66,7 +66,7 @@ Alone on the island the enemy jets fire missiles at you, one at a time, more oft
 Pick an attack helicopter or a scout helicopter in the hangar. Most of one kind fly the same and carry the same weapons. The look, the seat and the size differ. Stilt is lighter and much quicker, and Gannet can dash (see below). W climbs and S sinks. With neither key it holds its height while level. Put the nose down to go forward: the rotor only pushes where it points, so a bank swings you sideways and costs height. Speed comes from height: flat out it does about 530 km/h, a steep dive from 250 m with W about 650. A dive also gives you the speed to pull up again, but start early: from 450 km/h it takes about 80 to 90 m with W held. To land, come down gently on flat ground and hold S. It takes off again with W.
 
 - **Attack helicopter**: 4 heavy rockets per load. The 30 mm gun, whose shells explode on impact, needs a friend as gunner (see Play with friends). Heavier and tougher.
-- **Scout helicopter**: 2 heavy rockets per load on 1 (Wren has 6 light ones instead: faster, but each does less damage), twin miniguns on 2 (Wren has a heavy rotary, which spreads half as much). Smaller and quicker. It starts with the guns. They spray a cone and are strongest on soldiers within about 250 m, so get close.
+- **Scout helicopter**: twin miniguns on 1 (Wren has a heavy rotary, which spreads half as much), 2 heavy rockets per load on 2 (Wren has 6 light ones instead: faster, but each does less damage). Smaller and quicker. It starts with the guns. They spray a cone and are strongest on soldiers within about 250 m, so get close.
 
 **Stilt** is hollow, so it is light: it climbs, turns and rolls faster than the other scouts and does about 900 km/h in level flight. The wind blows through its open tail, so you can fly one way and keep the nose on something else.
 
@@ -152,6 +152,8 @@ In the Fighter, brake and pitch hard up or down above 700 km/h, without the afte
 - `src/stats.js`: performance overlay (P): fps, frame, page CPU and GPU time, JS memory, draw calls and GPU object counts.
 
 ## Control presets
+
+The number keys pick a weapon in every preset: 1 is always the gun, 2 the rockets, bombs or missiles, 3 Wren's missiles. F or the mouse wheel goes through them. The pilot of an attack helicopter only has rockets.
 
 New players start on Mouse yaw. All presets share EA's BF6 defaults for Left Shift afterburner, left mouse fire, right mouse zoom, hold V free look and C camera. W/S is the throttle except on Mouse yaw. Respawn is Enter (R is reload in BF6). Saved settings use `jet-trainer.controls.v2` in localStorage.
 

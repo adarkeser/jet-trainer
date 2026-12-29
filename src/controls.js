@@ -156,7 +156,7 @@ const PROFILE = ['preset', 'custom', 'mouse', 'mouseX', 'keys', 'sensPitch', 'se
 const copyProfile = (c) => JSON.parse(JSON.stringify(Object.fromEntries(PROFILE.map((k) => [k, c[k]]))));
 
 // What the shared actions do in a helicopter. It has no afterburner.
-const HELI_ACTIONS = { weapon1: 'Rockets', weapon2: 'Gun', throttleUp: 'Climb', throttleDown: 'Sink' };
+const HELI_ACTIONS = { weapon1: 'Gun', weapon2: 'Rockets', throttleUp: 'Climb', throttleDown: 'Sink' };
 // The pilot of an attack helicopter only has rockets: the gun is the gunner's.
 const NO_USE = { heli: ['afterburner', 'weapon1', 'weapon2', 'weapon3', 'nextWeapon'], scout: ['afterburner'] };
 export const actionsFor = (type) => (isHeliType(type)
@@ -369,6 +369,8 @@ export class Controls {
     this.config = loadConfig();
     this.down = new Set();
     this.pressed = new Set();
+    this.scroll = 0; // steps of the mouse wheel this frame
+    this.wheel = { at: -Infinity, stepped: -Infinity, size: 0 };
     this.locked = false;
     this.capture = null; // set by the menu while rebinding a key
     this.mdx = 0;
@@ -431,12 +433,29 @@ export class Controls {
     document.addEventListener('mousedown', (e) => onButton(e, true), true);
     document.addEventListener('mouseup', (e) => onButton(e, false), true);
     document.addEventListener('contextmenu', (e) => { if (this.locked) e.preventDefault(); });
+    document.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) this.lastDevice = 'kbm';
       this.mdx += clamp(e.movementX, -300, 300);
       this.mdy += clamp(e.movementY, -300, 300);
     });
+  }
+
+  // One step for a click of the wheel, down is the next weapon. A trackpad and some mice send a long stream that
+  // fades out: that is one step too, so only a pause or a new, stronger push starts another.
+  onWheel(e) {
+    if (!this.locked) return;
+    e.preventDefault(); // Ctrl is a flight key, and with it the page would zoom
+    const d = e.deltaY || e.deltaX; // with Shift held it comes sideways
+    if (!d) return;
+    const { at, stepped, size } = this.wheel;
+    const now = e.timeStamp;
+    const step = now - at > 80 || (Math.abs(d) > size * 1.5 && now - stepped > 150);
+    this.wheel = { at: now, stepped: step ? now : stepped, size: Math.abs(d) };
+    if (!step) return;
+    this.lastDevice = 'kbm';
+    this.scroll += Math.sign(d);
   }
 
   onKey(e, isDown) {
@@ -459,6 +478,7 @@ export class Controls {
   reset() {
     this.down.clear();
     this.pressed.clear();
+    this.scroll = 0;
     this.mdx = this.mdy = 0;
     this.keyAxes.pitch = this.keyAxes.roll = this.keyAxes.yaw = 0;
     this.mouseAxes.x = this.mouseAxes.y = 0;
@@ -495,6 +515,7 @@ export class Controls {
 
   endFrame() {
     this.pressed.clear();
+    this.scroll = 0;
     this.padPressed.clear();
   }
 

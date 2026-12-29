@@ -249,7 +249,7 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
                     ? 'R2 breaks like a trigger with the gun, buzzes while firing, goes stiff when the gun overheats and clicks heavy with bombs. L2 has a soft stop for zoom. Rumble goes through this link too.'
                     : 'Gives the page direct access to the DualSense for adaptive triggers, the light bar and rumble, also where the browser offers no rumble. Click it with the mouse: the browser asks once.'}</p>` : ''}
               <p class="hint">${heli
-                ? `BF6 layout: left stick climb, sink and yaw, right stick pitch and roll (pull back to raise the nose), R2 fire, ${c.jetType === 'heli' ? '' : 'Triangle switches weapon, D-pad left rockets, D-pad right gun, D-pad up missiles (Wren), '}R1 skill (Gannet), L2 zoom, R3 camera, D-pad down free look, Cross respawn, touchpad stats.`
+                ? `BF6 layout: left stick climb, sink and yaw, right stick pitch and roll (pull back to raise the nose), R2 fire, ${c.jetType === 'heli' ? '' : 'Triangle switches weapon, D-pad left gun, D-pad right rockets, D-pad up missiles (Wren), '}R1 skill (Gannet), L2 zoom, R3 camera, D-pad down free look, Cross respawn, touchpad stats.`
                 : 'BF6 layout: left stick throttle and yaw, L3 afterburner, right stick pitch and roll (pull back to climb), R2 fire, L2 zoom, R3 camera, D-pad down free look, Cross respawn, touchpad stats. Attack jet: Triangle switches weapon, D-pad left gun, D-pad right bombs.'}</p>
             </li>
             <li>
@@ -261,7 +261,7 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
               ${view === 'pad' ? `
                 <p class="hint">Click or choose an input, then press a button or trigger or push a stick. ${menuBtn} cancels, Backspace clears it.</p>
                 <button class="reset" data-pad-reset>Reset controller</button>` : `
-                <p class="hint">Click a key, then press the new key or mouse button. Backspace clears it, Esc cancels.${ctrlNote}</p>
+                <p class="hint">Click a key, then press the new key or mouse button. Backspace clears it, Esc cancels.${c.jetType === 'heli' ? '' : ' The mouse wheel switches weapons too.'}${ctrlNote}</p>
                 <button class="reset" data-reset>Reset keys to ${PRESETS[c.preset].name}</button>`}
             </li>
             <li>

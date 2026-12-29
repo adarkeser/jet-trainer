@@ -117,7 +117,7 @@ const JET_ROCKETS = { pod: new THREE.Vector3(1.1, -1.1, -1.5), count: 2 };
 // rocket opens, so the attack jet carries some there too.
 function loadout() {
   if (seated()) return ['gun'];
-  if (heliSpec()) return heliSpec().crewed ? ['rockets'] : CARRIERS.includes(flownCraft()) ? ['rockets', 'gun', 'missiles'] : ['rockets', 'gun'];
+  if (heliSpec()) return heliSpec().crewed ? ['rockets'] : CARRIERS.includes(flownCraft()) ? ['gun', 'rockets', 'missiles'] : ['gun', 'rockets'];
   if (CARRIERS.includes(flownCraft())) return world.run ? ['gun', 'rockets', 'missiles'] : ['gun', 'missiles'];
   if (!isAttack()) return ['gun', 'rockets'];
   return world.run ? ['gun', 'bombs', 'rockets'] : ['gun', 'bombs'];
@@ -660,13 +660,14 @@ function step(dt, realDt) {
   fx.hitAge += dt;
   fx.killAge += dt;
   fx.hurtAge += dt;
-  // 1, 2 and 3 pick a weapon, F takes the next one.
+  // 1, 2 and 3 pick a weapon, F takes the next one, and the mouse wheel goes both ways.
   const heli = heliSpec();
   const weapons = loadout();
   if (controls.tapped('weapon1')) weapon = weapons[0];
   if (controls.tapped('weapon2')) weapon = weapons[1] || weapon;
   if (controls.tapped('weapon3')) weapon = weapons[2] || weapon;
-  if (controls.tapped('nextWeapon')) weapon = weapons[(weapons.indexOf(weapon) + 1) % weapons.length];
+  const turn = (controls.tapped('nextWeapon') ? 1 : 0) + controls.scroll;
+  if (turn) weapon = weapons[(((weapons.indexOf(weapon) + turn) % weapons.length) + weapons.length) % weapons.length];
   const held = !!duel?.holding; // on the pad until the round starts
   const trigger = !state.crashed && !held && controls.held('fire');
   if (state.crashed) useWeapons(dt, false); // what is already in the air flies on
