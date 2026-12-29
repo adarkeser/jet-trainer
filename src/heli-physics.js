@@ -39,10 +39,10 @@ export const PHYSICS = {
   landSink: 25.5, // m/s: coming down onto the wheels faster than this costs health. S held from about 5 m still lands
 };
 
-// The scout (Wren) is lighter: a stronger rotor for its weight, and it turns quicker.
+// The scout (Wren) is lighter: it answers and turns quicker. Its rotor had 3.5 g, but then it shot up too fast for a duel.
 export const PHYSICS_TYPES = {
   heli: PHYSICS,
-  scout: { ...PHYSICS, power: 3.5, sink: 1.5, spool: 13, pitchRate: 72, rollRate: 105, yawRate: 95, pitchWeight: 4.5, rollWeight: 3.4, yawWeight: 3.5 },
+  scout: { ...PHYSICS, power: 2.9, sink: 1.5, spool: 13, pitchRate: 72, rollRate: 105, yawRate: 95, pitchWeight: 4.5, rollWeight: 3.4, yawWeight: 3.5 },
 };
 
 // Helicopters that fly differently from the rest of their kind, by their name in roster.js.
