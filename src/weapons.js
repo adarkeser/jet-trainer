@@ -1,5 +1,6 @@
 // The guns: tracers, overheat, hits on targets and dust on the ground.
 import * as THREE from 'three';
+import { HitFlash } from './hit-flash.js';
 
 export const GUN = {
   rate: 100, // rounds per second at full spin, like a real Vulcan
@@ -44,6 +45,8 @@ export const HEAVY_ROTARY = {
   glow: '#ffa898', bright: 5, // so bright that the middle turns white and only the glow round it is red
   flash: 0.22, // size of the light at the muzzle. The usual one hid the rounds from the pilot's seat
   grows: true,
+  flashEvery: 3, // rounds that land per red flash, see hit-flash.js
+  dustEvery: 0, // no dust: the gray balls hid the flash
 };
 
 // The attack helicopter's 30 mm gun: slow and heavy, a few shells and then a reload instead of heat.
@@ -109,6 +112,7 @@ function carried(fm, out) {
 
 export class Gun {
   constructor(scene, world) {
+    this.scene = scene;
     this.spec = GUN;
     this.offset = GUN_OFFSET;
     this.groundHeight = world.groundHeight;
@@ -172,6 +176,7 @@ export class Gun {
     this.tracers.geometry = spec.thick ? ROUND : THIN;
     this.tracers.material.color.set(spec.glow || GLOW).multiplyScalar(spec.bright || BRIGHT);
     this.needle.value = spec.needle || 0;
+    if (spec.flashEvery) this.hits ??= new HitFlash(this.scene);
     this.clear();
   }
 
@@ -264,6 +269,11 @@ export class Gun {
     puff.t = 0;
   }
 
+  // A round landed at p, on the target t or on nothing that moves.
+  land(b, p, t) {
+    if (this.spec.flashEvery && b.number % this.spec.flashEvery === 0) this.hits.start(p, t?.vel);
+  }
+
   // Returns what happened this frame so the HUD and sound can react. at: where the last kill was. struck: the kind of the last target hit.
   update(dt, fm, trigger, targets) {
     const GUN = this.spec;
@@ -302,6 +312,7 @@ export class Gun {
       this.flash.scale.setScalar((0.6 + Math.random() * 0.8) * (GUN.flash || 1));
     }
 
+    this.hits?.update(dt); // before new ones start, so they begin at age 0
     let alive = 0;
     for (const b of this.bullets) {
       _p0.copy(b.p);
@@ -312,6 +323,10 @@ export class Gun {
       if (hit) {
         out.hits++;
         out.struck = hit.kind;
+        // Where the round came closest to the middle of the target, and halfway in from there.
+        _d.copy(b.p).sub(_p0);
+        const u = Math.min(1, Math.max(0, _v.copy(hit.pos).sub(_p0).dot(_d) / (_d.lengthSq() || 1)));
+        this.land(b, _p0.addScaledVector(_d, u).lerp(hit.pos, 0.5), hit);
         const close = GUN.soldier && hit.kind === 'soldier' && GUN.life - b.life < GUN.close;
         if (targets.damage(hit, close ? GUN.soldier : GUN.damage)) {
           out.kills++;
@@ -322,6 +337,7 @@ export class Gun {
       }
       if (this.buildingHit(_p0, b.p, this.wallHit)) {
         if (b.number % GUN.dustEvery === 0) this.puff(this.wallHit, CONCRETE);
+        this.land(b, this.wallHit);
         if (GUN.splash) this.splash(this.wallHit, targets, out);
         continue;
       }
@@ -329,6 +345,7 @@ export class Gun {
       if (b.p.y < ground) {
         b.p.y = ground;
         if (b.number % GUN.dustEvery === 0) this.puff(b.p);
+        this.land(b, b.p);
         if (GUN.splash) this.splash(b.p, targets, out);
         continue;
       }
@@ -396,6 +413,7 @@ export class Gun {
 
   clear() {
     this.bullets.length = 0;
+    this.hits?.clear();
     this.tracers.count = 0;
     this.flash.visible = false;
     this.heat = 0;
