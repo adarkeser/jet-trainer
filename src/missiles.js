@@ -61,10 +61,20 @@ export const FOES = {
   medium: { lock: 1.2, wait: 18 },
   hard: { lock: 0.9, wait: 13 },
 };
+// Missile sites round the duel's city that nobody can break. They fire at whoever flies too high, so nobody
+// can sit above the fight. Below that height they never do anything. Flares and cover work as always.
+export const GUARDS = {
+  height: 340, // m above the street
+  lock: 2, // s up there until they are locked
+  fade: 1.2, // s below it until a full lock is gone
+  wait: 2.2, // s between two missiles, all sites together
+  leave: 70, // m/s out of the tube
+};
 const AIR = new Set(['air', 'jet', 'heli']);
-const MSG = { flares: 1, launch: 2, end: 3, lock: 4 };
+const MSG = { flares: 1, launch: 2, end: 3, lock: 4, guard: 5 };
 const DEG = Math.PI / 180;
 const STEP = 0.02; // s
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -75,6 +85,8 @@ const _way = new THREE.Vector3();
 export class Missiles {
   // Set by the game: sends a message to the other pilots. Does nothing alone.
   tell = () => {};
+  // Set by the game on the duel's map: { height (m above the sea), sites: where they stand }.
+  guards = null;
 
   constructor(world, fx = null) {
     this.world = world;
@@ -108,6 +120,8 @@ export class Missiles {
     this.foeWait = FOES.grace;
     this.foeLook = 0;
     this.foeSees = false;
+    this.guardLock = 0; // 1 is locked
+    this.guardWait = 0;
     this.lose();
   }
 
@@ -135,6 +149,7 @@ export class Missiles {
   // What the others do to us: 0 nothing, 1 somebody is locking on, 2 somebody is locked on.
   get watched() {
     let most = this.foe ? (this.foeLock >= 1 ? 2 : 1) : 0;
+    if (this.guardLock > 0) most = Math.max(most, this.guardLock >= 1 ? 2 : 1);
     for (const { until, stage } of this.lockers.values()) if (until > this.time) most = Math.max(most, stage);
     return most;
   }
@@ -312,6 +327,36 @@ export class Missiles {
     this.foeWait = wait;
   }
 
+  // Too high over the city?
+  get tooHigh() {
+    return !!this.guards && this.self.alive && this.self.pos.y > this.guards.height;
+  }
+
+  // The sites on the border look for somebody who flies too high. Each computer does this for its own pilot.
+  guard(dt) {
+    const { self, guards } = this;
+    if (!guards) return;
+    const holds = this.tooHigh && !(self.hideUntil > this.time);
+    this.guardLock = clamp(this.guardLock + (holds ? dt / GUARDS.lock : -dt / GUARDS.fade), 0, 1);
+    this.guardWait -= dt;
+    if (!holds || this.guardLock < 1 || this.guardWait > 0) return;
+    // The nearest one with nothing in the way.
+    const near = guards.sites.map((p, i) => [p.distanceToSquared(self.pos), i]).sort((a, b) => a[0] - b[0]);
+    const from = near.find(([, i]) => this.clearLine(guards.sites[i], self.pos))?.[1];
+    this.guardWait = from === undefined ? 0.3 : GUARDS.wait;
+    if (from === undefined) return;
+    const m = this.fromSite(from, self, { foe: true, site: true, id: ++this.serial % 1000 });
+    this.tell([MSG.guard, m.id, from]);
+  }
+
+  fromSite(i, target, more) {
+    const p = this.guards.sites[i];
+    _a.copy(target.pos).sub(p).normalize();
+    const m = this.add(p, _b.copy(_a).multiplyScalar(GUARDS.leave), _a, target, more);
+    m.clock = MISSILE.drop; // the motor is on at once
+    return m;
+  }
+
   // One small step. Returns what it ran into: a target, a flare or true for a wall or the ground.
   fly(m, dt) {
     const M = MISSILE;
@@ -408,6 +453,7 @@ export class Missiles {
     this.held = trigger;
 
     this.hunt(dt, foes, skill);
+    this.guard(dt);
 
     for (const f of this.flares) {
       f.clock += dt;
@@ -445,6 +491,7 @@ export class Missiles {
           out.killed.push(target.kind);
         }
       }
+      if (m.site) this.tell([MSG.end, m.id, target ? 1 : 0, -1]); // -1: us
       if (m.own && m.target.slot != null) this.tell([MSG.end, m.id, target ? 1 : 0, m.target.slot]);
       return false;
     });
@@ -471,9 +518,12 @@ export class Missiles {
       _a.set(0, 0, -1).applyQuaternion(shooter.mesh.quaternion);
       const m = this.add(shooter.pos, shooter.vel, _a, target, { from, id: a });
       if (shooter.heli) this.leave(m, true, shooter.vel);
+    } else if (type === MSG.guard) {
+      const target = pilot(from);
+      if (target && this.guards?.sites[b]) this.fromSite(b, target, { from, id: a });
     } else if (type === MSG.end) {
       this.live = this.live.filter((x) => x.from !== from || x.id !== a); // our copy may be gone already
-      const target = b ? pilot(c) : null;
+      const target = b ? pilot(c < 0 ? from : c) : null;
       if (target) this.explode(target.pos, { booms: 0 });
       return target === this.self ? 'hit' : undefined;
     }

@@ -31,6 +31,7 @@ import { Bandits } from './bandits.js';
 import { EnemyHelis } from './enemy-helis.js';
 import { Lane } from './match-view.js';
 import { DuelGame } from './duel-view.js';
+import { GuardView } from './duel-guards.js';
 import { Gun, GUN, GUN_OFFSET } from './weapons.js';
 import { Sfx } from './audio.js';
 import { Stats } from './stats.js';
@@ -99,6 +100,8 @@ const gun = new Gun(scene, world);
 const bombs = new Bombs(scene, world, targets);
 const rockets = new Rockets(scene, world, targets);
 const missiles = new Missiles(world, new MissileFx(scene)); // and everybody's flares
+missiles.guards = world.guards ?? null;
+const guardView = world.guards && new GuardView(scene, world.guards.sites);
 jet.mountBombs(bombGeometry(), bombMaterial);
 const impact = new THREE.Vector3();
 // What our weapons can hit: the other pilots online, nothing in the gorge, else the range.
@@ -490,6 +493,13 @@ function pullUpWarning() {
 // hit soon after the first shoots us down.
 const MEND = { after: 8, rate: 3 }; // s without a hit, then health per second
 function missileHit(amount) {
+  if (duel) { // the duel keeps our health, and its sites fire online too
+    fx.hurtAge = 0;
+    sfx.hurt();
+    controls.buzz(1, 0.8, 300);
+    if (duel.knock(amount) && !state.crashed) crash(true);
+    return;
+  }
   state.health -= amount;
   state.unhurt = 0;
   fx.hurtAge = 0;
@@ -762,6 +772,7 @@ function step(dt, realDt) {
   if (!heli && !world.run && !world.tight && pullUpWarning()) w.push(['Pull up', 'danger']);
   if (fm.lift < 0.9) w.push(['Stall', 'danger']);
   if (fm.position.y > (heli ? fm.tuning : TUNING).ceiling) w.push(['Altitude ceiling', 'warn']);
+  if (missiles.tooHigh) w.push(['Too high. Fly lower', 'warn']);
   if (state.oob > 0) w.push([`Return to the combat area  ${Math.ceil(OUT_OF_BOUNDS_TIME - state.oob)}`, 'warn']);
 }
 
@@ -1251,6 +1262,7 @@ function frame() {
 }
 
 function drawFrame(dt) {
+  guardView?.update(dt, fm.position, missiles.guardLock, world.middle);
   world.update(camera, fm.position);
   graphics.render();
   const targetList = duel ? duel.marks : room.active ? players.list : lane ? lane.marks : world.noTargets ? [] : targets.list;

@@ -606,8 +606,8 @@ export class DuelBot {
     const now = (fm.vel.x * fm.right.x + fm.vel.z * fm.right.z) / across;
     const bank = Math.atan(clamp((slide - now) * 1.6, -26, 26) / (NUMBERS.gravity * NUMBERS.swing));
     stick.roll = clamp(((bank + Math.asin(clamp(fm.right.y, -1, 1))) * 4) / (NUMBERS.rollRate * DEG), -1, 1);
-    // A little above us, never down into the street.
-    const height = Math.max(at.y + (siege ? 0 : 14), this.world.street + 20) - fm.position.y;
+    // A little above us, never down into the street, and never up where the sites on the border fire.
+    const height = Math.min(Math.max(at.y + (siege ? 0 : 14), this.world.street + 20), this.world.guards.height - 25) - fm.position.y;
     const rise = clamp((clamp(height, -12, 14) - fm.vel.y) * 2.4, -20, 28);
     this.lift((1 + rise / NUMBERS.gravity) / Math.max(0.45, fm.up.y));
 

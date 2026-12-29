@@ -4,6 +4,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, smoothstep, mulberry32, SUN } from './noise.js';
 import { touchLand, touchBox, nearLand } from './impact.js';
 import { planSites, shapeGround, nearSite, buildPlaces } from './places.js';
+import { guardSites } from './duel-guards.js';
+import { GUARDS } from './missiles.js';
 
 export { fbm, smoothstep, mulberry32 };
 
@@ -898,7 +900,8 @@ export function createWorld(scene, renderer, { duel = false } = {}) {
   const middle = townSite?.city?.site;
   return {
     // The duel's bases: where each pilot starts and lands to repair, and where the anti-air gun stands.
-    ...(duel && { bases: townSite.city.bases, street: townSite.city.ground, noTargets: true, bounds: { x0: middle.x - DUEL_EDGE, x1: middle.x + DUEL_EDGE, z0: middle.z - DUEL_EDGE, z1: middle.z + DUEL_EDGE } }),
+    // guards: the missile sites on the border, for whoever flies too high.
+    ...(duel && { bases: townSite.city.bases, street: townSite.city.ground, noTargets: true, middle, guards: { height: townSite.city.ground + GUARDS.height, sites: guardSites(middle, groundHeight) }, bounds: { x0: middle.x - DUEL_EDGE, x1: middle.x + DUEL_EDGE, z0: middle.z - DUEL_EDGE, z1: middle.z + DUEL_EDGE } }),
     groundHeight,
     slopeAt,
     town,
