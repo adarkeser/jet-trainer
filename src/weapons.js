@@ -45,8 +45,8 @@ export const HEAVY_ROTARY = {
   glow: '#ffa898', bright: 5, // so bright that the middle turns white and only the glow round it is red
   flash: 0.22, // size of the light at the muzzle. The usual one hid the rounds from the pilot's seat
   grows: true,
-  flashEvery: 3, // rounds that land per red flash, see hit-flash.js
-  dustEvery: 0, // no dust: the gray balls hid the flash
+  flashEvery: 5, // rounds that land per tiny spark, see hit-flash.js
+  dustEvery: 0, // no gray dust balls
 };
 
 // The attack helicopter's 30 mm gun: slow and heavy, a few shells and then a reload instead of heat.

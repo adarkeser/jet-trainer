@@ -97,7 +97,7 @@ In the Fighter, brake and pitch hard up or down above 700 km/h, without the afte
 - `src/rocket-fx.js`: how rockets look: the rocket, the motor's fire and the smoke trail. Numbers are in `ROCKET_FX`, and how much smoke each kind makes in `ROCKET_LOOKS`.
 - `src/missiles.js`: the rules of lock-on missiles and flares, and which aircraft carry missiles (`CARRIERS`). Numbers are in `SEEKER`, `MISSILE`, `FLARES` and `FOES` (enemy jets that fire at you). `src/missile-fx.js`: how they look, made of the rockets' fire and smoke.
 - `src/duel-guards.js`: the missile sites round the duel's city: where they stand and how they look. Their rules are `GUARDS` in `src/missiles.js`.
-- `src/hit-flash.js`: the red flash where the heavy rotary's rounds land.
+- `src/hit-flash.js`: the tiny sparks where the heavy rotary's rounds land.
 - `src/explosion.js`: every explosion: flash, fireball, smoke, dust and sparks. Numbers are in `BLAST`.
 - `src/controls.js`: key bindings, mouse handling, the presets (three for jets, two for helicopters). Settings save to localStorage.
 - `src/menu.js`: pause menu (Esc). Sound volume, rebinding, sensitivity, preset choice.
