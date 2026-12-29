@@ -36,7 +36,7 @@ export const HEAVY_ROTARY = {
   cone: 0.75 * Math.PI / 180, // 1.3 m at 100 m, 4 m at 300 m
   // The streams of the two guns cross like an X, this many m ahead. Then they go apart until each is `apart` m
   // from the middle, and from there straight on. Without that end both would pass beside a target far away.
-  cross: 18,
+  cross: 35,
   apart: 2.2,
 };
 
