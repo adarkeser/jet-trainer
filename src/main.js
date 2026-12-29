@@ -417,16 +417,6 @@ function closeness() {
   return clamp(Math.max(ground, wall < 0 ? 0 : 1 - wall * 0.3), 0, 1);
 }
 
-// A helicopter goes near the ground on purpose, so it only warns when coming in fast.
-function heliWarning() {
-  if (fm.landed || fm.speed < 12) return false;
-  for (let t = 1; t <= 3; t++) {
-    _v.copy(fm.position).addScaledVector(fm.vel, t);
-    if (_v.y - 4 < Math.max(world.groundHeight(_v.x, _v.z), 0) || world.insideBuilding(_v, 8)) return true;
-  }
-  return false;
-}
-
 // The ground below us. In a tunnel that is not the mountain above, so the height goes along.
 const groundUnder = (x, z) => world.groundHeight(x, z, fm.position.y);
 
@@ -489,7 +479,6 @@ function ramTargets() {
 }
 
 function pullUpWarning() {
-  if (fm.isHeli) return heliWarning();
   for (let t = 1; t <= 4; t++) {
     _v.copy(fm.position).addScaledVector(fm.velDir, fm.speed * t);
     if (_v.y < Math.max(world.groundHeight(_v.x, _v.z), 0) + 15 || world.insideBuilding(_v, 12)) return true;
@@ -770,7 +759,7 @@ function step(dt, realDt) {
   const { threat } = missiles;
   if (threat !== null) w.push([`Incoming  ${Math.round(threat / 10) * 10} m`, 'danger']);
   else if (missiles.watched) w.push(missiles.watched > 1 ? ['Locked', 'danger'] : ['Locking', 'warn']);
-  if (!world.run && !world.tight && pullUpWarning()) w.push(['Pull up', 'danger']);
+  if (!heli && !world.run && !world.tight && pullUpWarning()) w.push(['Pull up', 'danger']);
   if (fm.lift < 0.9) w.push(['Stall', 'danger']);
   if (fm.position.y > (heli ? fm.tuning : TUNING).ceiling) w.push(['Altitude ceiling', 'warn']);
   if (state.oob > 0) w.push([`Return to the combat area  ${Math.ceil(OUT_OF_BOUNDS_TIME - state.oob)}`, 'warn']);

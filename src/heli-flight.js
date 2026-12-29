@@ -9,6 +9,7 @@ const SHARED = {
   hoverThrust: 1, // rotor push with W and S let go, in g: holds height when level
   ceiling: 1500, // the rotor loses push above this height
   landSlide: 22, // m/s: touching down faster than this along the ground is no landing: it scrapes and bounces (impact.js)
+  landGrip: 11, // m/s2: how hard the wheels hold on to the ground with W and S let go. S presses them down, up to twice as hard. W takes the weight off, up to nothing
   landTilt: 0.8, // touching down tilted more than about 37 degrees is no landing either
 };
 
@@ -136,6 +137,17 @@ export class HeliBody {
     }
     pen = Math.max(pen, 0);
     const v = this.vel;
+    // The wheels hold on to the ground, also when it comes in too fast to land. Harder than any push of a
+    // slightly tilted rotor, so it stops and stays.
+    if (!water && this.up.y >= this.tuning.landTilt) {
+      const load = Math.min(2, Math.max(0, 2 - this.thrust));
+      const along = Math.hypot(v.x, v.z);
+      const left = Math.max(0, along * Math.exp(-dt * load) - this.tuning.landGrip * load * dt);
+      if (along > 0) {
+        v.x *= left / along;
+        v.z *= left / along;
+      }
+    }
     if (water || -v.y > this.tuning.landSink || Math.hypot(v.x, v.z) > this.tuning.landSlide || this.up.y < this.tuning.landTilt) {
       this.landed = false;
       return null;
@@ -143,9 +155,6 @@ export class HeliBody {
     this.landed = true;
     this.position.y += pen;
     if (v.y < 0) v.y = 0;
-    const grip = Math.exp(-dt * 2.5);
-    v.x *= grip;
-    v.z *= grip;
     // Settle on the wheels unless the collective is lifting it off: level out, nose a little up,
     // keep the heading.
     if (this.thrust < this.tuning.hoverThrust + 0.05) {
