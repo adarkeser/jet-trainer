@@ -1,0 +1,20 @@
+// Every skin drawn by src/paintshop.js: the file it is in, its id and its name in the menu.
+export const GROUPS = [
+  { file: 'animals', name: 'Animals', skins: [['octopus', 'Octopus'], ['orca', 'Orca'], ['tiger', 'Tiger'], ['macaw', 'Macaw'], ['peacock', 'Peacock'],
+    ['hornet', 'Hornet'], ['ray', 'Eagle ray'], ['croc', 'Crocodile'], ['bat', 'Bat'], ['treefrog', 'Tree frog'], ['beetle', 'Jewel beetle'], ['lobster', 'Lobster'], ['cobra', 'Cobra'], ['angler', 'Anglerfish']] },
+  { file: 'legends', name: 'Legends', skins: [['samurai', 'Samurai'], ['knight', 'Knight'], ['pharaoh', 'Pharaoh'], ['longship', 'Longship'], ['dragon', 'Cloud dragon'],
+    ['phoenix', 'Phoenix'], ['skeleton', 'Skeleton'], ['tarot', 'Sun and moon'], ['tome', 'Spellbook'], ['mecha', 'Mecha']] },
+  { file: 'nature', name: 'Nature', skins: [['lava', 'Lava'], ['glacier', 'Glacier'], ['aurora', 'Northern lights'], ['storm', 'Thunderstorm'], ['wave', 'Big wave'],
+    ['blossom', 'Blossom'], ['reef', 'Sea turtle'], ['mushroom', 'Mushroom'], ['sunflower', 'Sunflower'], ['canyon', 'Canyon']] },
+  { file: 'space', name: 'Night and space', skins: [['saturn', 'Ringed planet'], ['eclipse', 'Eclipse'], ['galaxy', 'Galaxy'], ['lighthouse', 'Lighthouse'],
+    ['astronaut', 'Astronaut'], ['atlas', 'Star atlas'], ['comet', 'Comet'], ['lantern', 'Lanterns']] },
+  { file: 'crafts', name: 'Crafts', skins: [['iznik', 'İznik tile'], ['ebru', 'Ebru'], ['kilim', 'Kilim'], ['nazar', 'Nazar'], ['porcelain', 'Porcelain'], ['glass', 'Stained glass'],
+    ['marquetry', 'Marquetry'], ['raden', 'Pearl lacquer'], ['blade', 'Blade'], ['knit', 'Sweater'], ['denim', 'Denim'], ['paper', 'Paper plane']] },
+  { file: 'stories', name: 'Stories', skins: [['wolf', 'Grim wolf'], ['spirit', 'Spirit tree'], ['wormhole', 'Wormhole'], ['map', 'Treasure map'], ['swamp', 'Swamp'], ['tape', 'Yellow tape'], ['scrap', 'Scrap armor'],
+    ['harvest', 'October'], ['leyla', 'Leyla and Mecnun'], ['thread', 'Red thread'], ['teddy', 'Teddy'], ['sails', 'Black sails'], ['nightdragon', 'Night dragon'], ['laptop', 'Laptop']] },
+  { file: 'play', name: 'Play', skins: [['guitar', 'Sunburst guitar'], ['piano', 'Grand piano'], ['vinyl', 'Records'], ['pinball', 'Pinball'], ['arcade', 'Arcade'], ['cards', 'Cards'], ['crayon', 'Crayons'], ['roadrug', 'Road rug']] },
+  { file: 'food', name: 'Food', skins: [['watermelon', 'Watermelon'], ['nigiri', 'Salmon nigiri'], ['donut', 'Donut'], ['citrus', 'Orange and lime'], ['icecream', 'Ice cream'], ['pizza', 'Pizza'], ['ramen', 'Ramen']] },
+  { file: 'machines', name: 'Machines', skins: [['circuit', 'Circuit board'], ['watch', 'Watch'], ['metro', 'Metro map'], ['gp', 'Race car'], ['flames', 'Hot rod'], ['zipper', 'Overalls'], ['solar', 'Satellite']] },
+  { file: 'flight', name: 'Flight line', skins: [['splinter', 'Splinter'], ['warbird', 'Warbird'], ['whitewash', 'Winter wash'], ['polished', 'Bare metal'], ['reentry', 'Reentry']] },
+  { file: 'art', name: 'Art', skins: [['deco', 'Art deco'], ['ink', 'Ink brush'], ['starry', 'Night in oil'], ['banknote', 'Banknote'], ['papercut', 'Paper cut']] },
+];

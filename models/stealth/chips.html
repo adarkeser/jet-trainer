@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- Makes the small jets of the paint chart, one picture per group (chips/<group>.webp). Open it on a local server,
+     click a picture to save it, and put it in the chips folder. ?group=food makes only that one. -->
+<meta charset="utf-8"><title>Paint chart</title>
+<body style="margin: 20px; background: #eceee8; font: 14px system-ui">
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { COCKPIT_LAYER, loadJet } from '../../src/jet.js';
+import { paintWith } from '../../src/stealth.js';
+import { setPainter } from '../../src/paintshop.js';
+import { SHELVES } from '../../src/skins.js';
+
+const W = 132, H = 160; // twice the size on the card
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.setPixelRatio(1);
+renderer.setSize(W * 3, H * 3);
+setPainter(renderer);
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.75;
+const sun = new THREE.DirectionalLight('#fff3e0', 2.4);
+sun.position.set(-10, 18, -7);
+scene.add(sun);
+const { group, mist, engines, paint } = await loadJet('stealth');
+mist.group.visible = false;
+for (const { flame, glow } of engines) flame.visible = glow.visible = false;
+scene.add(group);
+const camera = new THREE.OrthographicCamera(-8.35, 8.35, 10.12, -10.12, 1, 100);
+camera.layers.enable(COCKPIT_LAYER);
+camera.position.set(0, 40, 0.12);
+camera.up.set(0, 0, -1);
+camera.lookAt(0, 0, 0.12);
+
+window.chips = {};
+const only = new URLSearchParams(location.search).get('group');
+for (const { file, name, skins } of SHELVES.filter((s) => !only || s.file === only)) {
+  const sheet = Object.assign(document.createElement('canvas'), { width: W * skins.length, height: H });
+  const pen = sheet.getContext('2d');
+  pen.imageSmoothingQuality = 'high';
+  for (const [i, [id]] of skins.entries()) {
+    await paintWith(paint, id);
+    renderer.render(scene, camera);
+    pen.drawImage(renderer.domElement, i * W, 0, W, H);
+  }
+  const blob = window.chips[file] = await new Promise((done) => sheet.toBlob(done, 'image/webp', 0.86));
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${file}.webp`, title: `Save ${name}` });
+  a.append(Object.assign(new Image(), { src: a.href, style: 'display: block; margin: 0 0 14px; max-width: 100%' }));
+  document.body.append(a);
+}
+window.done = true;
+</script>
