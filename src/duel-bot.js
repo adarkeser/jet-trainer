@@ -86,7 +86,7 @@ export class DuelBot {
     this.skill = SKILLS[name] ?? SKILLS.medium;
   }
 
-  // On its pad, for a new round. base: its own. foeGun: { pos, alive } of ours.
+  // On its pad, for a new life. base: its own. foeGun: { pos, alive } of ours.
   spawn(base, foeGun) {
     const { fm } = this;
     this.base = base;

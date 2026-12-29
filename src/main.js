@@ -397,7 +397,7 @@ function laneEvents(events) {
 function duelEvents(events) {
   let gun = null;
   for (const e of events) {
-    if (e.type === 'round') respawn();
+    if (e.type === 'spawn') respawn();
     else if (e.type === 'dead') {
       if (!state.crashed) crash(true);
     } else if (e.type === 'hurt') {
@@ -638,7 +638,7 @@ function step(dt, realDt) {
   if (controls.tapped('respawn') && !(inLane && state.crashed && lane.wait > 0 && !lane.over)) {
     if (inLane && lane.over) lane.restart();
     if (duel) {
-      // A round ends for both together, so nobody starts it again alone.
+      // Whoever dies comes back by themselves after a moment.
       if (duel.over) duel.again();
       else if (duel.duel.phase === 'wait') respawn();
       return;
@@ -667,7 +667,7 @@ function step(dt, realDt) {
   if (controls.tapped('weapon3')) weapon = weapons[2] || weapon;
   const turn = (controls.tapped('nextWeapon') ? 1 : 0) + controls.scroll;
   if (turn) weapon = weapons[(((weapons.indexOf(weapon) + turn) % weapons.length) + weapons.length) % weapons.length];
-  const held = !!duel?.holding; // on the pad until the round starts
+  const held = !!duel?.holding; // on the pad until the match starts
   const trigger = !state.crashed && !held && controls.held('fire');
   if (state.crashed) useWeapons(dt, false); // what is already in the air flies on
   if (fm.boost && !state.crashed) controls.buzz(0.12, 0, 80);
@@ -934,7 +934,7 @@ const room = new Room(() => {
   if (botPilot) takeCraft(); // the bot only flies while we are alone
   respawn();
 }, () => {
-  if (!state.crashed) crash();
+  if (!state.crashed) crash(!!duel);
 }, (slot, event) => {
   if (state.paused) return; // nothing flies here now
   const heard = missiles.hear(slot, event, room.id, players.list);

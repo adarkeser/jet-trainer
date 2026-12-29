@@ -145,7 +145,8 @@ export class DuelGame {
   marks = []; // what the HUD and the radar show of it
   hitTest = Targets.prototype.hitTest;
   events = [];
-  round = 0; // the one we have started
+  match = 0; // the one we have started
+  lives = [0, 0]; // the ones we have started, see life in duel.js
   waited = 0; // s we have sat on the pad
   fired = 0; // rockets so far, for the friend's picture
   debt = 0; // health we lost and have not told the host yet
@@ -163,7 +164,7 @@ export class DuelGame {
     this.range = new THREE.Group(); // the bot, when we are alone
     if (scene) scene.add(this.range);
     this.bot = new DuelBot(scene && this.range, world, {
-      hurt: (amount) => this.duel.hurt(0, amount),
+      hurt: (amount) => this.duel.shot(0, amount),
       scrape: (amount) => this.duel.hurt(1, amount),
       hurtGun: (amount) => this.duel.hurtGun(1, amount),
     });
@@ -195,7 +196,7 @@ export class DuelGame {
   get me() { return this.online ? this.room.id : 0; }
   get hosts() { return !this.online || this.room.id === 0; }
 
-  // Sits still on the pad until the round starts.
+  // Sits still on the pad until the match starts.
   get holding() { return this.duel.phase === 'ready'; }
   get over() { return this.duel.phase === 'over'; }
 
@@ -207,7 +208,7 @@ export class DuelGame {
   // A room opened, closed, or we came back to it.
   reset() {
     this.duel.reset();
-    this.round = 0;
+    this.match = 0;
     this.clear();
   }
 
@@ -228,7 +229,7 @@ export class DuelGame {
       return !t.alive;
     }
     if (this.online) return this.players.damage(t, amount);
-    duel.hurt(1, amount);
+    duel.shot(1, amount);
     return !duel.health[1];
   }
 
@@ -257,15 +258,18 @@ export class DuelGame {
 
   // ---- the network, called by room.js
 
+  // Everything carries the number of the life it is about: ours, or theirs for their gun, which stands again when
+  // they come back.
   say(what, value) {
-    this.room.tellHost({ duel: [what, this.duel.round, +value.toFixed(2)] });
+    const { duel, me } = this;
+    this.room.tellHost({ duel: [what, what === SAY.again ? duel.match : duel.life[what === SAY.gun ? 1 - me : me], +value.toFixed(2)] });
   }
 
   heard(slot, msg) {
     if (!Array.isArray(msg) || msg.length !== 3 || !msg.every(Number.isFinite)) return;
-    const [what, round, value] = msg;
+    const [what, number, value] = msg;
     const { duel } = this;
-    if (round !== duel.round) return; // of a round that is over
+    if (number !== (what === SAY.again ? duel.match : duel.life[what === SAY.gun ? 1 - slot : slot])) return; // too late
     if (what === SAY.hurt) duel.hurt(slot, value);
     else if (what === SAY.repair) duel.repair(slot);
     else if (what === SAY.gun) duel.hurtGun(slot, value);
@@ -275,7 +279,7 @@ export class DuelGame {
 
   // The friend's rounds, or ours, landed on the other helicopter. Only on the host.
   shot(to, amount) {
-    this.duel.hurt(to, amount);
+    this.duel.shot(to, amount);
     this.mirror();
   }
 
@@ -321,16 +325,23 @@ export class DuelGame {
       if (this.online && !friend) {
         if (duel.phase !== 'wait') duel.reset();
       } else if (duel.phase === 'wait' && here && there) duel.start();
-      const before = duel.round;
+      const before = duel.match;
       duel.step(dt, [here, there]);
-      if (duel.round !== before || this.online) this.mirror();
+      if (duel.match !== before || this.online) this.mirror();
     }
-    if (duel.phase === 'wait') this.round = 0;
-    else if (duel.round !== this.round) this.begin();
-    if (duel.phase !== this.phase) {
-      if (duel.phase === 'fight') events.push({ type: 'go' });
-      if (duel.phase === 'point' || duel.phase === 'over') events.push({ type: duel.winner === this.me ? 'won' : 'lost' });
-      this.phase = duel.phase;
+    if (duel.phase === 'wait') this.match = 0;
+    else {
+      if (duel.match !== this.match) {
+        this.match = duel.match;
+        this.clear();
+        this.lives = [-1, -1];
+      }
+      if (duel.life[this.me] !== this.lives[this.me]) this.begin();
+      if (!this.online && duel.life[1] !== this.lives[1]) {
+        this.bot.spawn(this.world.bases[duel.baseOf(1)], this.guns[duel.baseOf(0)]);
+        this.sat = 0;
+      }
+      this.lives = [...duel.life];
     }
 
     const foe = this.foe(dt);
@@ -351,17 +362,11 @@ export class DuelGame {
     return events;
   }
 
-  // A new round: back on our own pad, which may be the other one now.
+  // Back on our own pad. The other one just flies on.
   begin() {
-    this.round = this.duel.round;
-    this.clear();
+    this.waited = this.debt = this.knocked = 0;
     this.known = DUEL.health;
-    if (!this.online) {
-      const { bases } = this.world;
-      this.bot.spawn(bases[this.duel.baseOf(1)], this.guns[this.duel.baseOf(0)]);
-      this.sat = 0;
-    }
-    this.events.push({ type: 'round' });
+    this.events.push({ type: 'spawn' });
   }
 
   // The one we fight, as { pos, vel, alive, mesh ... }, or null.
@@ -376,10 +381,10 @@ export class DuelGame {
     }
     const { target } = bot;
     if (target.alive && duel.health[1] <= 0) {
-      target.alive = false; // it comes back with the next round
+      target.alive = false; // it comes back in a moment
       this.blast(target.pos, 1);
     }
-    if (target.alive && (duel.fighting || duel.phase === 'point')) {
+    if (target.alive && (duel.fighting || duel.over)) {
       const { firing, launched, booms, at } = bot.update(dt, this.us.alive && duel.fighting ? this.us : null, { health: duel.health[1], repairs: duel.repairs[1], revealed: duel.revealed });
       if (firing) this.events.push({ type: 'fire', distance: target.pos.distanceTo(this.us.pos) });
       if (launched) this.events.push({ type: 'launch', loud: bot.rockets.kind.loud });
@@ -436,7 +441,7 @@ export class DuelGame {
     this.events.push({ type: 'repaired' });
   }
 
-  // Do we know where they are? When we see them, when they shoot, and late in a round always.
+  // Do we know where they are? When we see them, when they shoot, and always when nobody died for long.
   aim(dt, foe) {
     this.spotted -= dt;
     this.look = (this.look ?? 0) - dt;
@@ -487,7 +492,9 @@ export class DuelGame {
     const { pad } = this.world.bases[duel.baseOf(me)];
     const them = this.online ? this.room.pilots[1 - me]?.name ?? 'Your friend' : 'Bot';
     return {
-      online: this.online, phase: duel.phase, round: duel.round, time: duel.time,
+      online: this.online, phase: duel.phase, match: duel.match, time: duel.time, since: duel.since,
+      back: duel.fighting && duel.health[me] <= 0 ? Math.max(0, DUEL.back - duel.down[me]) : null, // s until we fly again
+      kill: duel.fighting && duel.health[1 - me] <= 0, // they are down
       wins: pair(duel.wins), health: duel.health[me], repairs: duel.repairs[me], next: DUEL.repairEvery - duel.next[me],
       names: [this.online ? this.room.name : 'You', them],
       won: duel.winner === me, away: duel.away[1 - me] > 1 ? Math.ceil(DUEL.away - duel.away[1 - me]) : 0,

@@ -685,8 +685,8 @@ export class Hud {
     this.text(`Hits ${sc.hits}     Accuracy ${acc}%`, this.w - 28, 52, { size: 13, align: 'right' });
   }
 
-  // The duel, both views. Top right: rounds won, our health and the repairs left, one square each. The pad
-  // has a pin, and what happens in the round is in warnings.
+  // The duel, both views. Top right: kills, our health and the repairs left, one square each. The pad
+  // has a pin, and what happens in the match is in warnings.
   duel(s) {
     const { ctx } = this;
     const d = s.duel;
@@ -731,13 +731,8 @@ export class Hud {
       return false;
     }
     if (d.phase === 'ready') {
-      big(d.absent ? `Round ${d.round}` : String(Math.max(1, Math.ceil(3 - d.time))));
-      small(d.absent ? `Waiting for ${them}` : `Round ${d.round} against ${them}`);
-      return true;
-    }
-    if (d.phase === 'point') {
-      big(d.won ? 'You won the round' : `${them} won the round`, d.won ? BEST : DANGER);
-      small(`${d.wins[0]} : ${d.wins[1]}`);
+      big(d.absent ? 'Waiting' : String(Math.max(1, Math.ceil(3 - d.time))));
+      small(d.absent ? `${them} is not flying yet` : `Against ${them}, first to 5`);
       return true;
     }
     if (d.phase === 'over') {
@@ -745,10 +740,15 @@ export class Hud {
       small(`${d.wins[0]} : ${d.wins[1]}     Press ${s.keyNames.respawn} for a new match`);
       return true;
     }
-    if (s.crashed) return true;
+    if (d.back !== null || s.crashed) {
+      big(s.shot ? 'Shot down' : 'Crashed', DANGER);
+      small(`${d.wins[0]} : ${d.wins[1]}     Back in ${Math.max(1, Math.ceil(d.back ?? 1))}`);
+      return true;
+    }
     if (d.time < 1.2) big('Go');
-    else if (d.away) small(`${them} is away and loses the round in ${d.away}`, WARN);
-    else if (d.revealed && d.time < 63) small('You see each other through walls now', WARN);
+    else if (d.kill) small(`${them} is down     ${d.wins[0]} : ${d.wins[1]}`, BEST);
+    else if (d.away) small(`${them} is away and loses a life in ${d.away}`, WARN);
+    else if (d.revealed && d.since < 63) small('You see each other through walls now', WARN);
     if (d.repairing > 0) {
       ctx.strokeStyle = this.ink;
       ctx.strokeRect(cx - 70, cy + 84, 140, 8);

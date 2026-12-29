@@ -1,15 +1,17 @@
-// The rules of a duel: two scout helicopters, one city, first to five. Only rules here, no drawing, sound,
+// The rules of a duel: two scout helicopters, one city, first to five kills. Whoever dies comes back alone, the
+// other one just flies on. Only rules here, no drawing, sound,
 // input or network, so it runs in Node. The host of a room (or we, when we practise alone) runs it. The
 // friend's computer has a copy that only reads what the host sends (pack and read).
 // Pilot 0 is the host, or us. Pilot 1 is the friend, or the practice helicopter.
 import * as THREE from 'three';
 
 export const DUEL = {
-  wins: 5, // rounds to win the match
-  ready: 3, // s on the pad before a round starts
-  after: 3.5, // s between a kill and the next round
-  reveal: 60, // s into a round, from then on both see each other through walls
-  away: 10, // s in the menu or a hidden tab that cost you the round
+  wins: 5, // kills to win the match
+  ready: 3, // s on the pad before a match starts
+  back: 2, // s until whoever died is back on the own pad
+  safe: 3, // s after that in which shots do nothing, so nobody is shot down on the pad
+  reveal: 60, // s since somebody last started, from then on both see each other through walls
+  away: 10, // s in the menu or a hidden tab that cost you a life
   health: 100,
   repairs: 2, // what you start a match with, and the most you can have
   repairEvery: 30, // s until one more comes back
@@ -29,7 +31,8 @@ export const FLAK = {
   hit: 4, // m, how close a shell must pass
 };
 
-const PHASES = ['wait', 'ready', 'fight', 'point', 'over'];
+const PHASES = ['wait', 'ready', 'fight', 'over'];
+const SHARED = ['wins', 'health', 'repairs', 'next', 'guns', 'away', 'life', 'down']; // what the friend's computer gets, a pair each
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class Duel {
@@ -40,7 +43,8 @@ export class Duel {
   // Nobody to fight yet.
   reset() {
     this.phase = 'wait';
-    this.round = 0;
+    this.match = 0;
+    this.life = [0, 0]; // goes up with every start of a pilot and never back, so late messages about an older life are dropped
     this.time = 0; // s in this phase
     this.wins = [0, 0];
     this.health = [DUEL.health, DUEL.health];
@@ -48,23 +52,31 @@ export class Duel {
     this.next = [0, 0]; // s already waited for the next repair
     this.guns = [FLAK.health, FLAK.health]; // by base, not by pilot
     this.away = [0, 0];
-    this.winner = null; // of the last round, and at the end of the match
+    this.down = [0, 0]; // s since they died
+    this.safe = [0, 0]; // s left in which shots do nothing. Only the host needs it
+    this.since = 0; // s since somebody last started
+    this.winner = null; // of the match
   }
 
   // Both are here: a new match.
   start() {
-    const { round } = this;
+    const { match, life } = this;
     this.reset();
-    this.nextRound(round + 1); // the number never goes back, so late messages of an older round are dropped
+    this.match = match + 1;
+    this.life = life;
+    this.spawn(0);
+    this.spawn(1);
+    this.safe = [0, 0]; // both wait on the pad first
+    this.enter('ready');
   }
 
-  nextRound(number = this.round + 1) {
-    this.round = number;
-    this.enter('ready');
-    this.health = [DUEL.health, DUEL.health];
-    this.guns = [FLAK.health, FLAK.health];
-    this.away = [0, 0];
-    this.winner = null;
+  // Back on the own pad with full health, and the own gun stands again.
+  spawn(pilot) {
+    this.life[pilot]++;
+    this.health[pilot] = DUEL.health;
+    this.guns[this.baseOf(pilot)] = FLAK.health;
+    this.away[pilot] = this.down[pilot] = this.since = 0;
+    this.safe[pilot] = DUEL.safe;
   }
 
   enter(phase) {
@@ -72,13 +84,14 @@ export class Duel {
     this.time = 0;
   }
 
-  // Which base is this pilot's. They change places every round.
+  // Which base is this pilot's. They change places every match.
   baseOf(pilot) {
-    return (pilot + this.round + 1) % 2;
+    return (pilot + this.match + 1) % 2;
   }
 
   get fighting() { return this.phase === 'fight'; }
-  get revealed() { return this.phase === 'fight' && this.time > DUEL.reveal; }
+  get over() { return this.phase === 'over'; }
+  get revealed() { return this.phase === 'fight' && this.since > DUEL.reveal; }
 
   // here: for both pilots, are they flying (not in the menu)?
   step(dt, here) {
@@ -86,6 +99,7 @@ export class Duel {
     // Nobody waits on the pad for somebody who is not there.
     if (this.phase === 'ready' && !(here[0] && here[1])) this.time = 0;
     else this.time += dt;
+    if (this.fighting) this.since += dt;
     for (let i = 0; i < 2; i++) {
       if (this.phase === 'over' || this.repairs[i] >= DUEL.repairs) this.next[i] = 0;
       else if ((this.next[i] += dt) >= DUEL.repairEvery) {
@@ -93,26 +107,36 @@ export class Duel {
         this.next[i] = 0;
       }
       if (!this.fighting) continue;
+      this.safe[i] = Math.max(0, this.safe[i] - dt);
+      if (this.health[i] <= 0) {
+        this.down[i] += dt;
+        if (this.down[i] >= DUEL.back) this.spawn(i);
+        continue;
+      }
       this.away[i] = here[i] ? 0 : this.away[i] + dt;
       if (this.away[i] > DUEL.away) this.lose(i);
     }
     if (this.phase === 'ready' && this.time >= DUEL.ready) this.enter('fight');
-    else if (this.phase === 'point' && this.time >= DUEL.after) this.nextRound();
+  }
+
+  // A shot of the other pilot. Everything else that hurts goes straight to hurt.
+  shot(pilot, amount) {
+    if (!this.safe[pilot]) this.hurt(pilot, amount);
   }
 
   // A shot, a shell of the gun, or something the pilot flew into.
   hurt(pilot, amount) {
-    if (!this.fighting || !(amount > 0)) return;
+    if (!this.fighting || !(amount > 0) || this.health[pilot] <= 0) return;
     this.health[pilot] = Math.max(0, this.health[pilot] - amount);
     if (this.health[pilot] <= 0) this.lose(pilot);
   }
 
   lose(pilot) {
     if (!this.fighting) return;
-    this.health[pilot] = 0;
+    this.health[pilot] = this.down[pilot] = 0;
+    if (++this.wins[1 - pilot] < DUEL.wins) return;
     this.winner = 1 - pilot;
-    this.wins[this.winner]++;
-    this.enter(this.wins[this.winner] >= DUEL.wins ? 'over' : 'point');
+    this.enter('over');
   }
 
   // by: the pilot who shoots. Nobody can break the own gun.
@@ -123,7 +147,7 @@ export class Duel {
 
   // This pilot sat on the pad long enough.
   repair(pilot) {
-    if (!this.fighting || !this.repairs[pilot] || this.health[pilot] >= DUEL.health) return false;
+    if (!this.fighting || !this.repairs[pilot] || this.health[pilot] <= 0 || this.health[pilot] >= DUEL.health) return false;
     this.repairs[pilot]--;
     this.health[pilot] = DUEL.health;
     return true;
@@ -132,19 +156,18 @@ export class Duel {
   // For the friend's computer.
   pack() {
     const n = (v) => +v.toFixed(2);
-    return [PHASES.indexOf(this.phase), this.round, n(this.time), this.winner ?? -1,
-      ...this.wins, ...this.health.map(n), ...this.repairs, ...this.next.map(n), ...this.guns.map(n), ...this.away.map(n)];
+    return [PHASES.indexOf(this.phase), this.match, n(this.time), n(this.since), this.winner ?? -1, ...SHARED.flatMap((name) => this[name].map(n))];
   }
 
   static valid(d) {
-    return Array.isArray(d) && d.length === 16 && d.every((v) => Number.isFinite(v) && Math.abs(v) < 1e6) && !!PHASES[d[0]] && Number.isInteger(d[1]);
+    return Array.isArray(d) && d.length === 5 + SHARED.length * 2 && d.every((v) => Number.isFinite(v) && Math.abs(v) < 1e6) && !!PHASES[d[0]] && Number.isInteger(d[1]);
   }
 
   read(d) {
     this.phase = PHASES[d[0]];
-    [, this.round, this.time] = d;
-    this.winner = d[3] < 0 ? null : d[3];
-    ['wins', 'health', 'repairs', 'next', 'guns', 'away'].forEach((name, i) => { this[name] = [d[4 + i * 2], d[5 + i * 2]]; });
+    [, this.match, this.time, this.since] = d;
+    this.winner = d[4] < 0 ? null : d[4];
+    SHARED.forEach((name, i) => { this[name] = [d[5 + i * 2], d[6 + i * 2]]; });
   }
 }
 
