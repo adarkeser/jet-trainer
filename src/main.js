@@ -155,7 +155,7 @@ function takeCraft() {
     weapon = spec.first;
     gun.setSpec(spec.gun, spec.muzzle);
     heliFm.setType(type, spec, id);
-    rockets.setPods(spec.pod, spec.rockets);
+    rockets.setPods(spec.pod, spec.rockets, spec.rocket);
     craft.load().then((ok) => ok || failed()); // it can already fly while they arrive
     return;
   }
@@ -401,7 +401,7 @@ function duelEvents(events) {
       controls.buzz(0.5, 0.7, 120);
     } else if (e.type === 'flak') sfx.cannon(e.distance);
     else if (e.type === 'boom') sfx.boom(e.size ?? 0.9, e.distance);
-    else if (e.type === 'launch') sfx.rocket();
+    else if (e.type === 'launch') sfx.rocket(e.loud);
     else if (e.type === 'fire') gun = e.distance;
     else if (e.type === 'repaired') controls.buzz(0.3, 0.3, 200);
   }
@@ -531,11 +531,11 @@ function useWeapons(dt, trigger) {
   if (salvo.kills) sfx.kills(salvo.killed);
   if (duel) duel.fired += salvo.shots;
   if (salvo.shots) {
-    sfx.rocket();
+    sfx.rocket(rockets.kind.loud);
     controls.buzz(0.3, 0.45, 110);
   }
   if (salvo.booms) {
-    sfx.boom(0.55, salvo.at.distanceTo(fm.position));
+    sfx.boom(rockets.kind.boom, salvo.at.distanceTo(fm.position));
     controls.buzz(0.25, 0.2, 140);
   }
   view.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
@@ -1176,7 +1176,7 @@ function updateCockpitScreen() {
     `SPD ${String(Math.round(fm.kmh)).padStart(4)} KMH`,
     `ALT ${String(Math.round(fm.position.y)).padStart(4)} M`,
     `KILLS ${duel ? duel.duel.wins[duel.me] : room.active ? room.pilots[room.id].score : score.kills}  ACC ${acc}%`,
-    weapon === 'rockets' ? (rockets.reloading ? 'RKT RELOAD' : `RKT ${rockets.ammo}/${rockets.capacity}`)
+    weapon === 'rockets' ? (rockets.reloading ? `${rockets.kind.short} RELOAD` : `${rockets.kind.short} RKT ${rockets.ammo}/${rockets.capacity}`)
       : weapon === 'missiles' ? `MSL ${missiles.ammo}/${MISSILE.count}${missiles.locked ? ' LOCK' : ''}`
       : weapon === 'bombs' ? `BOMBS ${bombs.ammo}/${BOMBS.capacity}` : gun.overheated ? 'GUN OVERHEAT' : `GUN HEAT ${Math.round(gun.heat * 100)}%`,
   ]);
@@ -1292,6 +1292,8 @@ function drawFrame(dt) {
     gunner: seated() ? { pilot: withBot() ? botPilot.name : room.pilots[room.seat]?.name ?? '', riding: gunner.riding, yaw: gunner.mount.yaw, limits: gunner.spec?.turret.yaw, atEdge: gunner.atEdge } : null,
     rockets: loadout().includes('rockets') ? {
       selected: weapon === 'rockets',
+      name: rockets.kind.name,
+      short: rockets.kind.short,
       ammo: rockets.ammo,
       capacity: rockets.capacity,
       reloading: rockets.reloading,

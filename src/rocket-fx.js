@@ -7,13 +7,20 @@ import { SUN_DIR, v3, coloredMerge } from './world.js';
 
 export const ROCKET_FX = {
   motor: 1.1, // s the motor burns bright and smokes fully
-  coast: 0.4, // share of the smoke left after that
-  life: 4.2, // s a trail lasts
-  width: [0.13, 1.5], // m, radius of the trail at the nozzle and at the end of its life
   thick: 2.7, // how solid fresh smoke looks
   drift: [1.3, 0.35, 0.7], // m/s, wind
   near: [2.5, 11], // m from the camera where smoke is gone, and where it is all there
   length: 1.8, // m, the rocket
+};
+
+// size: of the rocket, its fire and the flash at the pod. The rest is the smoke. life: s a trail lasts.
+// width: m, radius of the trail at the nozzle and at the end of its life. amount: how much smoke there
+// is. A thinner trail with the same amount looks more solid. coast: share of it once the motor is out.
+// puffs: how many at the pod.
+export const ROCKET_LOOKS = {
+  heavy: { size: 1, life: 1.6, width: [0.1, 0.55], amount: 0.11, coast: 0.25, puffs: 5 },
+  light: { size: 0.62, life: 0.9, width: [0.05, 0.26], amount: 0.01, coast: 0, puffs: 0 },
+  missile: { size: 1, life: 4.2, width: [0.13, 1.5], amount: 1, coast: 0.4, puffs: 12 }, // and flares
 };
 
 const MAX_PUFFS = 3600;
@@ -27,7 +34,7 @@ const _q = new THREE.Quaternion();
 const _spin = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const _v = new THREE.Vector3();
-const ONE = new THREE.Vector3(1, 1, 1);
+const _size = new THREE.Vector3();
 
 // Soft 3D noise that repeats, made once: broad lumps in red, fine ones in green.
 let noise = null;
@@ -149,8 +156,9 @@ function smokeMaterial() {
           vec3 side = normalize(cross(axis, abs(axis.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
           vec3 up = cross(side, axis);
           float m = push.w;
-          float turn = 0.22 * (1.0 - exp(-age * 5.0));
-          float bend = 1.1 * u;
+          float loose = min(1.0, look.y / 1.2); // a thin trail bends less, or it looks like a wavy line
+          float turn = 0.22 * loose * (1.0 - exp(-age * 5.0));
+          float bend = 1.1 * loose * u;
           middle += side * (turn * sin(m * 0.31) + bend * (sin(m * 0.083) + 0.5 * sin(m * 0.19 + 1.3)));
           middle += up * (turn * cos(m * 0.31) + bend * (cos(m * 0.067) + 0.5 * sin(m * 0.171)));
         }
@@ -361,9 +369,10 @@ export class Warmup {
 }
 
 export class RocketFx {
-  // body, length: another shape than the rocket's, see missile-fx.js. spin: rad/s.
-  constructor(scene, max, { body = rocketGeometry(), length = ROCKET_FX.length, spin = 21, fire = 1.5 } = {}) {
-    Object.assign(this, { length, spin, fireSize: fire });
+  // body, length: another shape than the rocket's, see missile-fx.js. spin: rad/s. look: in ROCKET_LOOKS.
+  constructor(scene, max, { body = rocketGeometry(), length = ROCKET_FX.length, spin = 21, fire = 1.5, look = 'heavy' } = {}) {
+    Object.assign(this, { bodyLength: length, spin, fire1: fire });
+    this.setLook(look);
     this.body = new THREE.InstancedMesh(
       body,
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25, side: THREE.DoubleSide }),
@@ -387,6 +396,12 @@ export class RocketFx {
     }
     this.warm = new Warmup([this.body, this.smoke, this.fire]);
     this.reset();
+  }
+
+  setLook(name) {
+    this.look = ROCKET_LOOKS[name];
+    this.length = this.bodyLength * this.look.size;
+    this.fireSize = this.fire1 * this.look.size;
   }
 
   reset() {
@@ -425,9 +440,10 @@ export class RocketFx {
   launch(r, dir, carry) {
     this.begin(r);
     this.flashes.push({ p: r.p.clone(), v: carry.clone(), d: dir.clone(), t: 0 });
-    for (let i = 0; i < 12; i++) {
+    const { puffs, size, amount } = this.look;
+    for (let i = 0; i < puffs; i++) {
       _v.randomDirection().multiplyScalar(4 + Math.random() * 5).addScaledVector(dir, -6 - Math.random() * 26).addScaledVector(carry, 0.75);
-      this.puff(r.p, this.now, null, 0.45 + Math.random() * 0.75, _v, 0, 0.15, 0.7 + Math.random() * 0.5, 0.55, 0.6);
+      this.puff(r.p, this.now, null, 0.45 + Math.random() * 0.75, _v, 0, 0.15 * size, (0.7 + Math.random() * 0.5) * size, 0.55 * Math.sqrt(amount), 0.6);
     }
   }
 
@@ -443,15 +459,15 @@ export class RocketFx {
     if (length < STEP[0]) return;
     const n = Math.ceil(length / STEP[1]);
     path.divideScalar(n);
-    const X = ROCKET_FX;
+    const { life, width, amount, coast } = this.look;
     const motor = this.motor(r);
     const wide = r.wide ?? 1; // a thicker trail needs more smoke, or it gets thin
     for (let i = 0; i < n; i++) {
       r.from.addScaledVector(path, 0.5);
       const age = r.fromAge + ((r.age - r.fromAge) * (i + 0.5)) / n;
       r.meters += length / n;
-      this.puff(r.from, this.now - (r.age - age), path, X.life * (0.9 + 0.1 * Math.sin(r.meters * 0.21)), null, r.meters,
-        X.width[0] * wide, X.width[1] * wide, (X.coast + (1 - X.coast) * motor) * wide ** 1.7, motor);
+      this.puff(r.from, this.now - (r.age - age), path, life * (0.9 + 0.1 * Math.sin(r.meters * 0.21)), null, r.meters,
+        width[0] * wide, width[1] * wide, amount * (coast + (1 - coast) * motor) * wide ** 1.7, motor);
       r.from.addScaledVector(path, 0.5);
     }
     r.fromAge = r.age;
@@ -476,10 +492,11 @@ export class RocketFx {
       this.fireBack.setXYZW(fires++, -d.x, -d.y, -d.z, power);
     };
     let n = 0;
+    _size.setScalar(this.look.size);
     for (const r of live) {
       _d.copy(r.d);
       _q.setFromUnitVectors(Z, _v.copy(_d).negate()).multiply(_spin.setFromAxisAngle(Z, (r.age || 0) * this.spin));
-      this.body.setMatrixAt(n++, _m.compose(r.p, _q, ONE));
+      this.body.setMatrixAt(n++, _m.compose(r.p, _q, _size));
       if (r.from) burn(_v.copy(r.p).addScaledVector(_d, -this.length / 2), _d, this.fireSize, this.motor(r));
     }
     for (const r of flares) burn(r.p, r.d, 1.9 + 0.5 * Math.sin(r.age * 37 + r.meters), this.motor(r));
@@ -491,7 +508,7 @@ export class RocketFx {
       s.t += dt;
       if (s.t > 0.09) continue;
       s.p.addScaledVector(s.v, dt);
-      burn(s.p, s.d, 2.4, 1 - s.t / 0.09);
+      burn(s.p, s.d, 2.4 * this.look.size, 1 - s.t / 0.09);
       this.flashes[keep++] = s;
     }
     this.flashes.length = keep;

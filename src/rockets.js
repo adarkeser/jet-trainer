@@ -1,25 +1,31 @@
 // Unguided rockets for the helicopters and the stealth jet, fired left and right in turn. They leave a smoke trail, speed up while the motor burns and
 // drop a little. They explode on impact with splash damage. The HUD aims with predict().
+// There are two kinds, heavy and light. The light ones are faster.
 // How they look is in rocket-fx.js.
 import * as THREE from 'three';
 import { Explosion } from './explosion.js';
 import { RocketFx } from './rocket-fx.js';
 
+// What both kinds share.
 export const ROCKETS = {
-  interval: 0.13, // seconds between rockets while fire is held
   reload: 4, // seconds to fill empty pods
-  refillDelay: 2, // after this long without firing, part-empty pods refill...
-  refill: 0.5, // ...one rocket every this many seconds
-  launchSpeed: 90, // m/s on top of the heli's own speed
-  topSpeed: 480, // the motor speeds the rocket up to this, m/s
-  burn: 900, // m/s² while it speeds up
+  refillDelay: 2, // after this long without firing, part-empty pods refill, see refill below
   fins: 4, // 1/s: once the motor is out, how fast the air turns it from where the nose pointed to where it really flies
   gravity: 5, // m/s², lighter than real for an arcade feel
   spread: 0.006, // radians
   life: 3.5, // seconds
-  radius: 7, // blast radius, m
-  damage: 48, // at the center: about four on a tank, any soldier in the blast dies
-  blastSize: 0.35, // explosion size
+};
+
+// interval: seconds between rockets while fire is held. refill: seconds for one rocket. radius: of the blast, m.
+// damage: at the center. blastSize: of the explosion. loud, boom: the sound of the launch and of the hit.
+// launchSpeed: m/s on top of the aircraft's own speed. topSpeed: the motor speeds the rocket up to this, m/s,
+// by burn, m/s².
+// How they look is in ROCKET_LOOKS in rocket-fx.js, by the same names.
+export const ROCKET_KINDS = {
+  // About four on a tank, any soldier in the blast dies.
+  heavy: { look: 'heavy', name: 'Heavy rockets', short: 'HEAVY', launchSpeed: 90, topSpeed: 480, burn: 900, interval: 0.13, refill: 0.5, radius: 7, damage: 48, blastSize: 0.35, loud: 1, boom: 0.55 },
+  // Six of them do as much as two heavy ones.
+  light: { look: 'light', name: 'Light rockets', short: 'LIGHT', launchSpeed: 120, topSpeed: 650, burn: 1800, interval: 0.1, refill: 0.17, radius: 4.5, damage: 16, blastSize: 0.2, loud: 0.55, boom: 0.3 },
 };
 
 const MAX_LIVE = 24;
@@ -33,16 +39,19 @@ const _way = new THREE.Vector3();
 const _hit = new THREE.Vector3();
 
 export class Rockets {
-  // offset: front of the right pod. capacity: rockets before a reload.
-  setPods(offset, capacity) {
+  // offset: front of the right pod. capacity: rockets before a reload. kind: 'heavy' or 'light'.
+  setPods(offset, capacity, kind = 'heavy') {
     this.offset = offset;
     this.capacity = capacity;
+    this.kind = ROCKET_KINDS[kind];
+    this.fx.setLook(this.kind.look);
     this.reset();
   }
 
   constructor(scene, world, targets) {
     this.offset = new THREE.Vector3(2.32, -0.5, -1.75);
     this.capacity = 4;
+    this.kind = ROCKET_KINDS.heavy;
     this.world = world;
     this.targets = targets;
     this.fx = new RocketFx(scene, MAX_LIVE);
@@ -72,10 +81,10 @@ export class Rockets {
   // One physics step shared by real rockets and the aim prediction.
   // d: where the rocket points. The motor pushes that way, not the way it happens to slide, or the
   // aircraft's own sideways speed would grow with it.
-  static step(p, v, d, dt) {
+  static step(p, v, d, dt, kind) {
     const s = v.length();
-    const burning = s < ROCKETS.topSpeed - 1; // the slack keeps gravity from lighting it again
-    if (burning) v.addScaledVector(d, Math.min(ROCKETS.burn * dt, ROCKETS.topSpeed - s));
+    const burning = s < kind.topSpeed - 1; // the slack keeps gravity from lighting it again
+    if (burning) v.addScaledVector(d, Math.min(kind.burn * dt, kind.topSpeed - s));
     v.y -= ROCKETS.gravity * dt;
     p.addScaledVector(v, dt);
     // Turning while it burns would push it further off to the side.
@@ -94,7 +103,7 @@ export class Rockets {
     r.v.copy(fm.vel || _v.copy(fm.velDir).multiplyScalar(fm.speed));
     r.d.copy(_d.normalize());
     this.fx.launch(r, _d, r.v);
-    r.v.addScaledVector(_d, ROCKETS.launchSpeed);
+    r.v.addScaledVector(_d, this.kind.launchSpeed);
     this.live.push(r);
     this.ammo--;
     return true;
@@ -114,12 +123,13 @@ export class Rockets {
   update(dt, fm, trigger) {
     const out = { shots: 0, hits: 0, kills: 0, booms: 0, killed: [], at: null }; // at: where the last one exploded
     const R = ROCKETS;
+    const { interval, refill } = this.kind;
     this.fx.tick(dt);
     this.cool -= dt;
     if (trigger && this.ammo > 0 && !this.reloading) {
       this.idle = 0;
       if (this.cool <= 0 && this.launch(fm)) {
-        this.cool = R.interval;
+        this.cool = interval;
         out.shots++;
       }
     } else {
@@ -138,7 +148,7 @@ export class Rockets {
       }
     } else if (this.ammo < this.capacity && this.idle > R.refillDelay) {
       this.reloadT += dt;
-      if (this.reloadT >= R.refill) {
+      if (this.reloadT >= refill) {
         this.ammo++;
         this.reloadT = 0;
       }
@@ -150,7 +160,7 @@ export class Rockets {
     let keep = 0;
     for (const r of this.live) {
       _p0.copy(r.p);
-      Rockets.step(r.p, r.v, r.d, dt);
+      Rockets.step(r.p, r.v, r.d, dt, this.kind);
       r.life -= dt;
       let at = null;
       const target = this.targets.hitTest(_p0, r.p);
@@ -180,15 +190,16 @@ export class Rockets {
 
   // Damages everything in the blast. A rocket that hurts anything counts as a hit.
   explode(at, out) {
-    this.blasts[this.nextBlast++ % this.blasts.length].start(at, ROCKETS.blastSize, this.near(at));
+    const { radius, damage, blastSize } = this.kind;
+    this.blasts[this.nextBlast++ % this.blasts.length].start(at, blastSize, this.near(at));
     let hit = false;
     for (const t of this.targets.list) {
       if (!t.alive) continue;
       const d = t.pos.distanceTo(at);
-      const reach = ROCKETS.radius + t.radius * 0.5;
+      const reach = radius + t.radius * 0.5;
       if (d >= reach) continue;
       hit = true;
-      if (this.targets.damage(t, ROCKETS.damage * Math.pow(1 - d / reach, 0.6))) {
+      if (this.targets.damage(t, damage * Math.pow(1 - d / reach, 0.6))) {
         out.kills++;
         out.killed.push(t.kind);
       }
@@ -201,7 +212,7 @@ export class Rockets {
   // instead of jumping a whole step (up to about 10 m) at a time.
   predict(fm, out) {
     this.pod(fm, 0, out);
-    _v.copy(fm.vel || _d.copy(fm.velDir).multiplyScalar(fm.speed)).addScaledVector(fm.fwd, ROCKETS.launchSpeed);
+    _v.copy(fm.vel || _d.copy(fm.velDir).multiplyScalar(fm.speed)).addScaledVector(fm.fwd, this.kind.launchSpeed);
     _face.copy(fm.fwd);
     const dt = 0.02;
     // Between rock walls the line itself is checked, like for a real rocket. Heights alone made the
@@ -211,7 +222,7 @@ export class Rockets {
     let above = out.y - ground(out);
     for (let t = 0; t < ROCKETS.life; t += dt) {
       _prev.copy(out);
-      Rockets.step(out, _v, _face, dt);
+      Rockets.step(out, _v, _face, dt, this.kind);
       // In the gorge and the canyon you aim at walls, not at the ground.
       if (tight && this.world.buildingHit(_prev, out, _hit)) return out.copy(_hit);
       const now = out.y - ground(out);

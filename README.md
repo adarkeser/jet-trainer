@@ -63,8 +63,8 @@ Alone on the island the enemy jets fire missiles at you, one at a time, more oft
 
 Pick an attack helicopter or a scout helicopter in the hangar. Most of one kind fly the same and carry the same weapons. The look, the seat and the size differ. Stilt is lighter and much quicker, and Gannet can dash (see below). W climbs and S sinks. With neither key it holds its height while level. Put the nose down to go forward: the rotor only pushes where it points, so a bank swings you sideways and costs height. Speed comes from height: flat out it does about 530 km/h, a steep dive from 250 m with W about 650. A dive also gives you the speed to pull up again, but start early: from 450 km/h it takes about 80 to 90 m with W held. To land, come down gently on flat ground and hold S. It takes off again with W.
 
-- **Attack helicopter**: 4 rockets per load. The 30 mm gun, whose shells explode on impact, needs a friend as gunner (see Play with friends). Heavier and tougher.
-- **Scout helicopter**: 2 rockets per load on 1, twin miniguns on 2. Smaller and quicker. It starts with the guns. They spray a cone and are strongest on soldiers within about 250 m, so get close.
+- **Attack helicopter**: 4 heavy rockets per load. The 30 mm gun, whose shells explode on impact, needs a friend as gunner (see Play with friends). Heavier and tougher.
+- **Scout helicopter**: 2 heavy rockets per load on 1 (Wren has 6 light ones instead: faster, but each does less damage), twin miniguns on 2. Smaller and quicker. It starts with the guns. They spray a cone and are strongest on soldiers within about 250 m, so get close.
 
 **Stilt** is hollow, so it is light: it climbs, turns and rolls faster than the other scouts and does about 900 km/h in level flight. The wind blows through its open tail, so you can fly one way and keep the nose on something else.
 
@@ -91,8 +91,8 @@ In the Fighter, brake and pitch hard up or down above 700 km/h, without the afte
 - `JET_CRAFTS` in `src/flight.js`: jets that fly differently from the rest of their kind. So far Swift: up to 2400 km/h on the afterburner, and heavy to pitch.
 - `src/skills.js`: what one aircraft can do that the others cannot, on X. So far Gannet's dash. `?tune` has sliders for it.
 - `src/helicopter.js`: what each kind of helicopter shoots, loading a helicopter, and the view from its seat. The model files load only when somebody flies one.
-- `src/rockets.js`: the rockets of the helicopters and jets, and the hit point the HUD shows. Numbers are in `ROCKETS`.
-- `src/rocket-fx.js`: how rockets look: the rocket, the motor's fire and the smoke trail. Numbers are in `ROCKET_FX`.
+- `src/rockets.js`: the rockets of the helicopters and jets, and the hit point the HUD shows. The numbers both kinds share are in `ROCKETS`, heavy and light in `ROCKET_KINDS`. Which aircraft has which is in `src/helicopter.js`.
+- `src/rocket-fx.js`: how rockets look: the rocket, the motor's fire and the smoke trail. Numbers are in `ROCKET_FX`, and how much smoke each kind makes in `ROCKET_LOOKS`.
 - `src/missiles.js`: the rules of lock-on missiles and flares, and which aircraft carry missiles (`CARRIERS`). Numbers are in `SEEKER`, `MISSILE`, `FLARES` and `FOES` (enemy jets that fire at you). `src/missile-fx.js`: how they look, made of the rockets' fire and smoke.
 - `src/explosion.js`: every explosion: flash, fireball, smoke, dust and sparks. Numbers are in `BLAST`.
 - `src/controls.js`: key bindings, mouse handling, the presets (three for jets, two for helicopters). Settings save to localStorage.

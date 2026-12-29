@@ -14,10 +14,14 @@ import { Trail } from './vapor.js';
 
 const v = (x, y, z) => new THREE.Vector3(x, y, z);
 
-// What every helicopter of a kind has. crewed: the gunner fires the gun, not the pilot. helmet: the HUD from the seat, see HELMETS in hud.js.
+// What every helicopter of a kind has. rockets, rocket: how many, and which of ROCKET_KINDS. crewed: the gunner fires the gun, not the pilot. helmet: the HUD from the seat, see HELMETS in hud.js.
 const KINDS = {
-  heli: { first: 'rockets', gun: HELI_GUN, crewed: true, rockets: 4, helmet: 'attack' },
-  scout: { first: 'gun', gun: SCOUT_GUN, gunName: 'Miniguns', rockets: 2, helmet: 'scout' },
+  heli: { first: 'rockets', gun: HELI_GUN, crewed: true, rockets: 4, rocket: 'heavy', helmet: 'attack' },
+  scout: { first: 'gun', gun: SCOUT_GUN, gunName: 'Miniguns', rockets: 2, rocket: 'heavy', helmet: 'scout' },
+};
+// Single helicopters with other weapons than the rest of their kind.
+const CRAFTS = {
+  wren: { rockets: 6, rocket: 'light' },
 };
 
 // The looks of Hornbill and Wren, also for their older versions. The fields every helicopter has are
@@ -47,7 +51,7 @@ export function helicopterSpec(id) {
   const { type } = ROSTER[id];
   const { muzzle, pod, chase, turret, ...inside } = OURS[type];
   const look = HELI_LOOKS[id];
-  return { type, ...KINDS[type], muzzle, pod, chase, turret, ...(look ?? inside) };
+  return { type, ...KINDS[type], ...CRAFTS[id], muzzle, pod, chase, turret, ...(look ?? inside) };
 }
 
 // Loads one helicopter. Resolves to a function that makes copies of it, which share shapes and pictures,

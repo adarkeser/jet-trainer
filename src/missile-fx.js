@@ -42,7 +42,7 @@ function missileGeometry() {
 
 export class MissileFx {
   constructor(scene) {
-    this.fx = new RocketFx(scene, 16, { body: missileGeometry(), length: LENGTH, spin: 0, fire: 2.4 });
+    this.fx = new RocketFx(scene, 16, { body: missileGeometry(), length: LENGTH, spin: 0, fire: 2.4, look: 'missile' });
     this.blasts = [0, 1, 2, 3].map(() => new Explosion(scene));
     this.next = 0;
   }

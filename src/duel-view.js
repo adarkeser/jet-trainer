@@ -109,7 +109,7 @@ class Shots {
         this.craft = foe.craft;
         const spec = helicopterSpec(foe.craft);
         this.gun.setSpec(spec.gun, spec.muzzle);
-        this.rockets.setPods(spec.pod, 99);
+        this.rockets.setPods(spec.pod, 99, spec.rocket);
       }
       mount.position.copy(foe.pos);
       mount.quaternion.copy(foe.mesh.quaternion);
@@ -382,8 +382,8 @@ export class DuelGame {
     if (target.alive && (duel.fighting || duel.phase === 'point')) {
       const { firing, launched, booms, at } = bot.update(dt, this.us.alive && duel.fighting ? this.us : null, { health: duel.health[1], repairs: duel.repairs[1], revealed: duel.revealed });
       if (firing) this.events.push({ type: 'fire', distance: target.pos.distanceTo(this.us.pos) });
-      if (launched) this.events.push({ type: 'launch' });
-      if (booms) this.events.push({ type: 'boom', size: 0.55, distance: at.distanceTo(this.us.pos) });
+      if (launched) this.events.push({ type: 'launch', loud: bot.rockets.kind.loud });
+      if (booms) this.events.push({ type: 'boom', size: bot.rockets.kind.boom, distance: at.distanceTo(this.us.pos) });
       // It repairs like we do.
       const { pad } = this.world.bases[duel.baseOf(1)];
       this.sat = bot.fm.landed && Math.hypot(target.pos.x - pad.x, target.pos.z - pad.z) < DUEL.pad && duel.health[1] < DUEL.health && duel.repairs[1] ? this.sat + dt : 0;
@@ -476,8 +476,8 @@ export class DuelGame {
     const { firing, launched, booms, at } = this.shots.update(dt, foe, foe ? pose?.[14] ?? 0 : 0);
     if (foe) foe.firing = firing || launched > 0;
     if (foe && firing) this.events.push({ type: 'fire', distance: foe.pos.distanceTo(this.us.pos) });
-    if (launched) this.events.push({ type: 'launch' });
-    if (booms) this.events.push({ type: 'boom', size: 0.55, distance: at.distanceTo(this.us.pos) });
+    if (launched) this.events.push({ type: 'launch', loud: this.shots.rockets.kind.loud });
+    if (booms) this.events.push({ type: 'boom', size: this.shots.rockets.kind.boom, distance: at.distanceTo(this.us.pos) });
   }
 
   // For the HUD. Pilots in the order we, they.

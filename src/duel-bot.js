@@ -67,7 +67,7 @@ export class DuelBot {
     this.gun = new Gun(scene ?? new THREE.Scene(), world);
     this.gun.setSpec(spec.gun, spec.muzzle);
     this.rockets = new Rockets(scene ?? new THREE.Scene(), world, this.prey);
-    this.rockets.setPods(spec.pod, spec.rockets);
+    this.rockets.setPods(spec.pod, spec.rockets, spec.rocket);
     this.known = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), age: Infinity };
     this.goal = new THREE.Vector3();
     this.wobble = new THREE.Vector3();
@@ -530,8 +530,10 @@ export class DuelBot {
     const far = at.distanceTo(fm.position);
 
     // Where to point: their way and ours until the shots arrive, and the drop.
-    const pace = rocket ? 400 : gun.spec.muzzleSpeed;
-    const t = far / pace + (rocket ? 0.16 : 0);
+    const { launchSpeed, topSpeed, burn } = rockets.kind;
+    const pace = rocket ? topSpeed : gun.spec.muzzleSpeed;
+    // A rocket starts slowly, so it needs a moment more.
+    const t = far / pace + (rocket ? (topSpeed - launchSpeed) ** 2 / (2 * burn * topSpeed) : 0);
     const carry = rocket ? 0.9 : NUMBERS.gunDrift;
     _dir.copy(at).addScaledVector(vel, t).addScaledVector(fm.vel, -t * carry).sub(fm.position);
     _dir.y += 0.5 * (rocket ? ROCKETS.gravity : gun.spec.drop) * t * t;

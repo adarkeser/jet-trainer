@@ -57,7 +57,7 @@ export const TUNING = {
 // wider, and carries bombs.
 export const FIGHTER_TUNING = { ...TUNING };
 export const JET_TYPES = {
-  fighter: { name: 'Fighter', summary: 'Fast and agile. Machine gun on 1, two rockets on 2.', tuning: {} },
+  fighter: { name: 'Fighter', summary: 'Fast and agile. Machine gun on 1, two heavy rockets on 2.', tuning: {} },
   attack: {
     name: 'Attack jet',
     summary: 'Slower and heavier, turns wider. Machine gun on 1, bombs on 2.',
@@ -68,8 +68,8 @@ export const JET_TYPES = {
     },
   },
   // The helicopters fly with their own model (heli-flight.js). They are here for the menu.
-  heli: { name: 'Attack helicopter', summary: 'Hovers and lands. You fire the rockets. A friend can sit in front and fire the 30 mm gun.', tuning: {} },
-  scout: { name: 'Scout helicopter', summary: 'Small and quick. Two rockets on 1, twin miniguns on 2.', tuning: {} },
+  heli: { name: 'Attack helicopter', summary: 'Hovers and lands. You fire four heavy rockets. A friend can sit in front and fire the 30 mm gun.', tuning: {} },
+  scout: { name: 'Scout helicopter', summary: 'Small and quick. Two heavy rockets on 1 (Wren has six light ones), twin miniguns on 2.', tuning: {} },
 };
 // Single jets that fly differently from the rest of their kind, by their name in roster.js.
 export const JET_CRAFTS = {

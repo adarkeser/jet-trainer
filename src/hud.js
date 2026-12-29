@@ -938,7 +938,7 @@ export class Hud {
     const r = s.rockets;
     const wpn = s.bombs?.selected ? `Bombs ${s.bombs.ammo}/${s.bombs.capacity}`
       : s.missiles?.selected ? (s.missiles.ammo ? `Missiles ${s.missiles.ammo}/${s.missiles.capacity}` : 'Missiles, reloading')
-      : !r?.selected ? 'Machine gun' : r.reloading ? 'Rockets, reloading' : `Rockets ${r.ammo}/${r.capacity}`;
+      : !r?.selected ? 'Machine gun' : r.reloading ? `${r.name}, reloading` : `${r.name} ${r.ammo}/${r.capacity}`;
     this.text(`Weapon: ${wpn}   (1 gun, 2 ${s.bombs ? 'bombs' : r ? 'rockets' : 'missiles'})`, x, y - 96, { size: 14, weight: 700 });
     this.flares(s, x, y - 118);
 
@@ -959,7 +959,7 @@ export class Hud {
     this.text(`G ${s.fm.g.toFixed(1)}`, x, y + 50, { size: 16 });
     this.text(`Camera: ${s.cameraMode === 'chase' ? 'chase' : 'cockpit'}`, x, y + 72, { size: 14 });
     const r = s.rockets;
-    const weapon = !r.selected ? gunName : r.reloading ? 'Rockets, reloading' : `Rockets ${r.ammo}/${r.capacity}`;
+    const weapon = !r.selected ? gunName : r.reloading ? `${r.name}, reloading` : `${r.name} ${r.ammo}/${r.capacity}`;
     const { crewed, gunner } = s.heli;
     this.text(crewed ? `${weapon}   (${gunner ? `${gunner} at the gun` : 'no gunner'})` : `Weapon: ${weapon}   (1 rockets, 2 gun)`, x, y - 24, { size: 14, weight: 700 });
     this.flares(s, x, y - (s.skill ? 68 : 46));

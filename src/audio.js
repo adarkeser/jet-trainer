@@ -673,11 +673,11 @@ export class Sfx {
     this.once(this.shot, { loud: 0.5 * MIX.gun / (1 + (distance / 150) ** 1.4), pitch: rand(0.94, 1.06), echo: 0.25 });
   }
 
-  // A rocket leaves its pod: a kick, then a rush that moves away.
-  rocket() {
+  // A rocket leaves its pod: a kick, then a rush that moves away. loud: 1 for a heavy one.
+  rocket(loud = 1) {
     if (!this.ctx) return;
-    this.tone('sine', 150, 60, 0.3, 0.1);
-    this.once(this.noise, { loud: 0.45, from: 3800, to: 260, fade: 0.55, echo: 0.2 });
+    this.tone('sine', 150, 60, 0.3 * loud, 0.1);
+    this.once(this.noise, { loud: 0.45 * loud, from: 3800, to: 260, fade: 0.55, echo: 0.2 });
   }
 
   // A missile falls free, then its motor lights and it is gone.

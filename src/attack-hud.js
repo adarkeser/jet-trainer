@@ -175,7 +175,7 @@ function flight({ ctx, s, u, X, Y, write }) {
 function weapons({ ctx, s, u, X, Y, write }) {
   const { x, y, gap } = ROWS;
   const { rockets: r } = s;
-  write(r.reloading ? 'RKT RELOAD' : `RKT RDY ${r.ammo}/${r.capacity}`, x, y);
+  write(r.reloading ? `${r.short} RELOAD` : `${r.short} RKT ${r.ammo}/${r.capacity}`, x, y);
   if (r.reloading) {
     ctx.fillStyle = WARN;
     ctx.fillRect(X(x), Y(y + 11), 120 * u * r.reload, 2.5 * u);
