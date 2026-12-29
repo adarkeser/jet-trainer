@@ -26,6 +26,11 @@ const SHAPES = {
   fighter: { root: [1.5, 0.42, -4.7], edge: [[2.3, -2.3], [7.6, 0.6]], chord: [6.2, 2.1], back: [-2.4, 4.5] },
   stealth: { root: [1.6, 0.42, -4.1], edge: [[2.3, -2.1], [7.6, 2.5]], chord: [7.2, 1.7], back: [-2.0, 4.5] },
   rook: { root: [1.0, 0.6, -2.6], edge: [[1.6, -1.6], [7.6, -0.4]], chord: [4.1, 2.1], back: [-1.8, 3] },
+  cassowary: { root: [0.95, 0.35, -2.4], edge: [[1.6, -1.6], [7.5, -0.6]], chord: [4.0, 2.4], back: [-1.8, 2.5] },
+  shoebill: { root: [1.5, 0.45, -3.2], edge: [[2, -1.2], [7, 2.4]], chord: [5.6, 1.9], back: [-2, 4.5] },
+  caracara: { root: [1.3, 0.45, -2.6], edge: [[1.6, -0.6], [7.3, -1.8]], chord: [5.4, 2.0], back: [-1.8, 4.5] },
+  fregata: { root: [1.1, 0.5, -2.8], edge: [[1.4, -2.1], [7.5, 1.1]], chord: [3.9, 1.3], back: [-2, 2.5] },
+  ossifrage: { root: [1.0, 0.45, -3.6], edge: [[1.4, -2.9], [7.3, 4.6]], chord: [9.0, 1.8], back: [-1, 5.5] },
   attack: { root: [1.35, 0.45, -3.4], edge: [[2, -1.2], [6.5, 3.9]], chord: [6.4, 1.8], back: [-1, 5] },
 };
 
@@ -89,7 +94,7 @@ export class WingVapor {
 
   // density: share of the puffs to draw, less for jets that are usually far away.
   constructor(type, density = 1) {
-    const shape = SHAPES[type];
+    const shape = SHAPES[type] ?? type; // the jets of fleet.js bring their own
     let seed = 91;
     const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const start = [];
@@ -202,7 +207,7 @@ export class WingVapor {
     }));
     this.group = new THREE.Group();
     this.group.add(this.mesh);
-    this.warm = 3;
+    this.warm = 24; // moves, not pictures, see Warmup in rocket-fx.js
   }
 
   update(fm, time) {
@@ -281,7 +286,7 @@ export class Trail {
         }`,
     }));
     this.mesh.frustumCulled = false;
-    this.warm = 3; // same as the cloud above
+    this.warm = 24; // same as the cloud above
     scene.add(this.mesh);
   }
 

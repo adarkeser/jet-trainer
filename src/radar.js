@@ -19,6 +19,7 @@ const MAP = 256; // pixels across the whole island
 // A jet from above, nose up, right half only. Mirrored when drawn.
 const JET = [[0, -8], [1.4, -3], [7, 2.6], [7, 4.2], [1.7, 3.2], [1.6, 5], [3.8, 7], [3.8, 8], [0, 7]];
 
+const ISLAND = { x: 0, z: 0, size: WORLD.size };
 const _f = new THREE.Vector3();
 const _u = new THREE.Vector3();
 
@@ -27,16 +28,17 @@ const headingOf = (v) => Math.atan2(v.x, -v.z);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // The island seen from above, dim and lit from one side. Drawn once, then only rotated.
-function drawMap(groundHeight) {
+// area: its middle (x, z) and how wide it is.
+function drawMap(groundHeight, area) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = MAP;
   const ctx = canvas.getContext('2d');
   const image = ctx.createImageData(MAP, MAP);
-  const step = WORLD.size / MAP;
+  const step = area.size / MAP;
   for (let j = 0; j < MAP; j++) {
     for (let i = 0; i < MAP; i++) {
-      const x = (i + 0.5) * step - WORLD.size / 2;
-      const z = (j + 0.5) * step - WORLD.size / 2;
+      const x = area.x + (i + 0.5) * step - area.size / 2;
+      const z = area.z + (j + 0.5) * step - area.size / 2;
       const h = groundHeight(x, z);
       if (h <= 0) continue; // the sea stays see-through
       const slope = (groundHeight(x + step, z + step) - groundHeight(x - step, z - step)) / step;
@@ -77,10 +79,27 @@ export class Radar {
     ctx.restore();
   }
 
+  // A helicopter from above: crossed blades and a tail.
+  heli(ctx, x, y, angle, size, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.scale(size, size);
+    ctx.beginPath();
+    ctx.moveTo(-6, -7); ctx.lineTo(6, 5);
+    ctx.moveTo(6, -7); ctx.lineTo(-6, 5);
+    ctx.moveTo(0, -5); ctx.lineTo(0, 9);
+    ctx.moveTo(-2.5, 9); ctx.lineTo(2.5, 9);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // x, y: the middle on screen. R: size in pixels.
-  draw(ctx, x, y, R, { dt, time, camera, fm, targetList, groundHeight }) {
+  draw(ctx, x, y, R, { dt, time, camera, fm, targetList, groundHeight, mapArea: area = ISLAND, radarRange: range = RADAR.range }) {
     this.follow(camera, dt);
-    this.map ??= drawMap(groundHeight);
+    this.map ??= drawMap(groundHeight, area);
     const me = fm.position;
     const turn = Math.PI * 2;
     ctx.save();
@@ -97,8 +116,8 @@ export class Radar {
     // The island turns under us.
     ctx.save();
     ctx.rotate(-this.heading);
-    ctx.scale(R / RADAR.range, R / RADAR.range);
-    ctx.drawImage(this.map, -WORLD.size / 2 - me.x, -WORLD.size / 2 - me.z, WORLD.size, WORLD.size);
+    ctx.scale(R / range, R / range);
+    ctx.drawImage(this.map, area.x - area.size / 2 - me.x, area.z - area.size / 2 - me.z, area.size, area.size);
     ctx.restore();
     // The sweep: brightest at its leading edge, gone a quarter turn behind it.
     ctx.save();
@@ -117,7 +136,7 @@ export class Radar {
     ctx.strokeStyle = LINE;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    const rings = RADAR.range / 1000;
+    const rings = range > 1000 ? range / 1000 : 2;
     const inner = R * 0.1;
     for (const r of [inner, ...Array.from({ length: rings }, (_, i) => ((i + 1) / rings) * R)]) {
       ctx.moveTo(r, 0);
@@ -131,20 +150,20 @@ export class Radar {
     }
     ctx.stroke();
 
-    // Enemy jets and other pilots, pointing the way they fly. Out of range they wait at the
+    // Enemy jets, helicopters and other pilots, pointing the way they fly. Out of range they wait at the
     // edge, dimmed, so you always know which way to go. Drones are left out.
     const icon = R / 110;
     const cos = Math.cos(this.heading);
     const sin = Math.sin(this.heading);
     for (const t of targetList) {
-      if (!t.alive || (t.kind !== 'jet' && t.slot == null)) continue;
+      if (!t.alive || (t.kind !== 'jet' && t.kind !== 'heli' && t.slot == null)) continue;
       const dx = t.pos.x - me.x;
       const dz = t.pos.z - me.z;
-      const far = Math.hypot(dx, dz) / RADAR.range;
-      const k = R / RADAR.range / Math.max(1, far);
+      const far = Math.hypot(dx, dz) / range;
+      const k = R / range / Math.max(1, far);
       _f.set(0, 0, -1).applyQuaternion(t.mesh.quaternion);
       ctx.globalAlpha = far > 1 ? 0.75 : 1;
-      this.jet(ctx, (dx * cos + dz * sin) * k, (dz * cos - dx * sin) * k, headingOf(_f) - this.heading, icon, t.friend ? FRIEND : OTHER);
+      this[t.kind === 'heli' ? 'heli' : 'jet'](ctx, (dx * cos + dz * sin) * k, (dz * cos - dx * sin) * k, headingOf(_f) - this.heading, icon, t.friend ? FRIEND : OTHER);
     }
     ctx.globalAlpha = 1;
     this.jet(ctx, 0, 0, headingOf(fm.fwd) - this.heading, icon * 0.9, OWN);

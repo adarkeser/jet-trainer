@@ -3,6 +3,7 @@
 // buildCity draws it. Every solid part is a plain box, so what you see is exactly what you hit.
 import * as THREE from 'three';
 import { SUN_DIR, v3, coloredMerge, mulberry32 } from './world.js';
+import { duelPlaces } from './duel-city.js';
 
 export const CITY = {
   r: 700, // m, footprint
@@ -26,7 +27,8 @@ const PLAIN = 4; // no windows
 const WALLS = ['#c9c2b4', '#a9a59d', '#8d8f92', '#b59f86', '#dad6cc', '#8a6a58', '#5f6468'];
 const LOW = ['#c7b79c', '#b98d6d', '#d8cfbf', '#a9715a', '#9fa3a0', '#cbbfa6'];
 
-export function planCity(site) {
+// duel: the city of the duel map, with its own places (duel-city.js). Without it nothing changes.
+export function planCity(site, duel = false) {
   const rand = mulberry32(90210);
   const pick = (list) => list[Math.floor(rand() * list.length)];
   const between = (a, b) => a + rand() * (b - a);
@@ -223,14 +225,20 @@ export function planCity(site) {
     }
   }
 
+  const part = () => {
+    group = [];
+    groups.push(group);
+  };
+  const places = duel ? duelPlaces({ box, clutter, corners, part, rand: mulberry32(1212), styles: { CURTAIN, PUNCHED, PIERS, RIBBON, PLAIN } }) : null;
+  Object.assign(landmarks, places?.blocks);
+
   const lots = [];
   for (let i = 0; i < 5; i++) lots.push(-(FIRST + PITCH * i), FIRST + PITCH * i);
   for (const x of lots) {
     for (const z of lots) {
       const d = Math.hypot(x, z);
       if (d > EDGE - 35) continue;
-      group = [];
-      groups.push(group);
+      part();
       blocks.push({ x, z, kind: 0 });
       const ring = Math.max(Math.abs(x), Math.abs(z));
       const special = landmarks[`${x},${z}`];
@@ -301,6 +309,14 @@ export function planCity(site) {
     }
   }
 
+  if (places) {
+    places.rest();
+    // No trees inside the fallen tower and its rubble.
+    const low = boxes.filter((b) => b.solid && b.y0 < ground + 10);
+    const free = trees.filter(([x, , z]) => !low.some((b) => Math.abs(x - b.x) < b.sx / 2 + 3 && Math.abs(z - b.z) < b.sz / 2 + 3));
+    trees.splice(0, trees.length, ...free);
+  }
+
   // Hit boxes, one set per block.
   const sets = [];
   const rooftops = [];
@@ -319,6 +335,10 @@ export function planCity(site) {
     sets.push(set);
   }
   const plan = { site, ground, boxes, roofs, masts, lamps, trees, posts, blocks, sets, rooftops, tallest: 580, skyline: { x: site.x, z: site.z, r: CITY.r + 80, top: 440 } };
+  if (places) {
+    const at = ([x, y, z]) => new THREE.Vector3(site.x + x, ground + y, site.z + z);
+    plan.bases = places.bases.map(({ heading, pad, gun }) => ({ heading, pad: at(pad), gun: at(gun) }));
+  }
   plan.shade = castShadows(plan);
   return plan;
 }
@@ -471,13 +491,17 @@ vFace = normal;`,
 float glass = 0.0;
 float glowing = 0.0;
 int kind = int(vStyle.x + 0.5);
-if (abs(vFace.y) > 0.5) {
+bool lying = kind > 9; // a fallen tower, along z
+if (lying) kind -= 10;
+if (abs(vFace.y) > 0.5 && !lying) {
   // Roof: gravel with a paler edge.
   vec2 edge = 0.5 * vSize.xz - abs(vSpot.xz);
   float rim = 1.0 - smoothstep(0.7, 0.9 + fwidth(edge.x) + fwidth(edge.y), min(edge.x, edge.y));
   float grit = cNoise(vCity.xz * 0.22 + vStyle.y * 91.0);
   vec3 gravel = vec3(0.17, 0.165, 0.16) * (0.85 + 0.3 * grit);
   if (kind != ${PLAIN}) diffuseColor.rgb = mix(gravel, diffuseColor.rgb * 0.85, rim);
+} else if (lying && abs(vFace.z) > 0.5) {
+  diffuseColor.rgb *= 0.45; // where it broke
 } else if (kind != ${PLAIN}) {
   bool side = abs(vFace.x) > 0.5;
   float wide = side ? vSize.z : vSize.x;
@@ -486,6 +510,10 @@ if (abs(vFace.y) > 0.5) {
   float bay = kind == ${CURTAIN} ? 1.7 : kind == ${PUNCHED} ? 3.1 : kind == ${PIERS} ? 3.4 : 2.6;
   float U = along / wide * max(1.0, floor(wide / bay + 0.5));
   float V = up / (kind == ${PUNCHED} ? 3.3 : 3.9);
+  if (lying) {
+    U = (abs(vFace.y) > 0.5 ? vSpot.x : vSpot.y) / bay;
+    V = (vSpot.z + 0.5 * vSize.z) / 3.9;
+  }
   float spandrel = 0.0;
   if (kind == ${CURTAIN}) {
     glass = cover(U + 0.04, 0.92);
@@ -647,7 +675,7 @@ roughnessFactorCity = mix(0.95, 0.8, max(inX, inZ));`,
 }
 
 // Cars that drive along every street, moved by the graphics card.
-function traffic({ site, ground }, dress, instances) {
+function traffic({ site, ground, bases }, dress, instances) {
   const rand = mulberry32(77);
   const cars = [];
   const mids = [0];
@@ -658,6 +686,7 @@ function traffic({ site, ground }, dress, instances) {
     for (const lane of mid ? [4.3, 11.5] : [13.5, 22.5, 31]) {
       for (const way of [-1, 1]) {
         for (const across of [false, true]) {
+          if (bases && across && !mid) continue; // the fallen tower lies there
           const speed = 9 + rand() * 7;
           for (let s = rand() * 50; s < long * 2; s += 22 + rand() * 75) cars.push({ mid, lane, way, across, long, s, speed });
         }

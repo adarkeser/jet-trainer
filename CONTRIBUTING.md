@@ -10,7 +10,7 @@ No build step and nothing to install. Serve the folder and open it:
 python3 -m http.server 8137
 ```
 
-Then open http://127.0.0.1:8137. Opening `index.html` straight from disk does not work, because browsers block ES modules on `file://`.
+Then open http://localhost:8137. Opening `index.html` straight from disk does not work, because browsers block ES modules on `file://`.
 
 ## Rules
 

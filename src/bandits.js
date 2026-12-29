@@ -1,5 +1,5 @@
 // Enemy jets for solo play. They fly with the same flight model as ours, so they bank, pull,
-// lose speed and slide like a real player. They never shoot.
+// lose speed and slide like a real player. They have no gun. Their missiles are in missiles.js.
 //
 // A pilot thinks about twice a second: it tries a couple of dozen stick moves in a short
 // simulation of the next seconds, scores where each one ends up, and flies the best. Dodging,
@@ -34,8 +34,8 @@ const STEP = 0.12; // s per step while looking ahead
 const STEPS = Math.round(BANDITS.ahead / STEP);
 // Shared by all of them, set by setLevel. They set off a nose-down Cobra by accident while
 // braking and aiming down, and hit the ground more often, so only we have it. Their afterburner
-// never runs out.
-const TUNING = { ...FIGHTER_TUNING, cobraDown: false, boostSeconds: Infinity };
+// never runs out, so it is a weaker one: ours can always leave them behind.
+const TUNING = { ...FIGHTER_TUNING, cobraDown: false, cobraWindow: Infinity, boostSeconds: Infinity, burnerKmh: 1060, maxKmh: 1060, vneKmh: 1320, boostAccel: 55, boostEndAccel: 55, burnerDrag: 0, turnBleedFast: 0 };
 const DEG = Math.PI / 180;
 
 const _a = new THREE.Vector3();

@@ -1,7 +1,7 @@
 // Unguided bombs for the attack jet: they leave with the jet's velocity and fall in an arc.
 // The HUD shows where a bomb dropped right now would land (predictImpact).
 import * as THREE from 'three';
-import { Explosion } from './jet.js';
+import { Explosion } from './explosion.js';
 import { coloredMerge } from './world.js';
 
 export const BOMBS = {
@@ -145,7 +145,7 @@ export class Bombs {
 
   // Adds the kind of each target it destroys to killed.
   explode(at, killed) {
-    this.blasts[this.nextBlast++ % this.blasts.length].start(at, BOMBS.blastSize);
+    this.blasts[this.nextBlast++ % this.blasts.length].start(at, BOMBS.blastSize, at.y - this.ground(at) < 8 ? this.ground(at) : null);
     let kills = 0;
     for (const t of this.targets.list) {
       if (!t.alive) continue;

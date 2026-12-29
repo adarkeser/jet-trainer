@@ -361,15 +361,22 @@ function nightSensors(g) {
 }
 
 function chinGun(g) {
+  // Two parts that turn, see src/chin-gun.js.
+  const gunMount = new THREE.Group();
+  const gunBarrel = new THREE.Group();
+  gunMount.position.set(0, -1.08, -4.7);
+  gunBarrel.position.copy(gunMount.position);
+  g.add(gunMount, gunBarrel);
   const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.24, 14), DARK);
-  turret.position.set(0, -0.98, -4.7);
-  g.add(turret);
+  turret.position.set(0, 0.1, 0);
+  gunMount.add(turret);
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.95), DARK);
-  body.position.set(0, -1.06, -5.05);
-  g.add(body);
+  body.position.set(0, 0.02, -0.35);
+  gunBarrel.add(body);
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 1.4, 10).rotateX(Math.PI / 2), STEEL);
-  barrel.position.set(0, -1.06, -5.75);
-  g.add(barrel);
+  barrel.position.set(0, 0.02, -1.05);
+  gunBarrel.add(barrel);
+  return { gunMount, gunBarrel };
 }
 
 function landingGear(g) {
@@ -431,7 +438,7 @@ export function firstHelicopter() {
   g.add(new THREE.Mesh(PYLON, PAINT));
   engines(g);
   nightSensors(g);
-  chinGun(g);
+  const gun = chinGun(g);
   landingGear(g);
 
   // Canopy glass (chase view only) and its frames (both views).
@@ -504,5 +511,5 @@ export function firstHelicopter() {
       o.receiveShadow = true;
     }
   });
-  return { group: g, rotor: rotor.spin, tail: tail.spin };
+  return { group: g, rotor: rotor.spin, tail: tail.spin, ...gun };
 }

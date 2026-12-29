@@ -109,6 +109,9 @@ h1 {
 .door:hover { background: var(--ink); color: var(--paper); }
 .door:focus-visible { outline: 2px solid var(--tag); outline-offset: 2px; }
 
+/* Sound, right under the title */
+.volume { margin-top: 14px; }
+
 /* Checklist steps */
 .steps { list-style: none; margin: 22px 0 0; padding: 0; counter-reset: step; }
 .steps > li { counter-increment: step; padding: 16px 0 14px; border-top: 1.5px solid var(--ink); }
@@ -191,6 +194,33 @@ h1 {
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40' preserveAspectRatio='none'%3E%3Cpath d='M12 9C30 2 78 2 92 12c9 8-4 22-38 24C20 38 2 30 6 18 9 11 22 6 40 5' fill='none' stroke='%23484d55' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
   pointer-events: none;
 }
+
+/* The paint chart: small jets lying on the card, group by group */
+.shelves { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 12px 0 10px; }
+.shelf {
+  all: unset;
+  cursor: pointer;
+  padding: 3px 0 2px;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+.shelf:hover { color: var(--ink); }
+.shelf[aria-pressed="true"] { color: var(--ink); font-weight: 700; border-color: var(--ink); }
+.chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 12px 4px; }
+.chip { all: unset; cursor: pointer; display: grid; align-content: start; justify-items: center; gap: 5px; }
+.chip-jet { width: 66px; height: 80px; background-repeat: no-repeat; filter: drop-shadow(0 1px 1.5px rgba(28, 31, 29, 0.5)); transition: transform 140ms ease-out; }
+.chip:hover .chip-jet { transform: translateY(-3px); }
+.chip-name { position: relative; padding: 0 3px; font-size: 12px; line-height: 1.25; text-align: center; color: var(--ink-soft); }
+.chip[aria-pressed="true"] .chip-name { color: var(--ink); font-weight: 700; }
+.chip[aria-pressed="true"] .chip-name::after {
+  content: '';
+  position: absolute;
+  inset: -4px -5px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40' preserveAspectRatio='none'%3E%3Cpath d='M12 9C30 2 78 2 92 12c9 8-4 22-38 24C20 38 2 30 6 18 9 11 22 6 40 5' fill='none' stroke='%23484d55' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+.shelf:focus-visible, .chip:focus-visible { outline: 2px solid var(--tag); outline-offset: 2px; }
 
 /* Sliders as a ruled scale */
 input[type=range] {
@@ -355,7 +385,7 @@ footer a { color: inherit; text-underline-offset: 2px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .board, .tag { transition: none; }
+  .board, .tag, .chip-jet { transition: none; }
 }
 
 .room {

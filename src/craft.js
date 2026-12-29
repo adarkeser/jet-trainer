@@ -4,8 +4,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { knownPaint } from './skins.js';
+import { takeGun, turnGun } from './chin-gun.js';
+import { HORNBILL_TURRET } from './heli-looks.js';
 
-const url = (name) => new URL('../models/craft/' + name, import.meta.url).href;
+// Raise this when the files change. Browsers keep old ones, and a new shape with an old picture looks broken.
+const VERSION = 2;
+const url = (name) => new URL(`../models/craft/${name}?v=${VERSION}`, import.meta.url).href;
 
 const pictures = new Map();
 function loadPaint(craft, id) {
@@ -52,7 +56,18 @@ export function craftParts(root, map, craft) {
   for (const node of root.children) {
     parts[node.name] = { meshes: node.isMesh ? [node] : node.children, position: node.position, axis: node.userData.axis };
   }
+  if (craft.endsWith('hornbill')) splitGun(parts, HORNBILL_TURRET);
   return { craft, map, parts };
+}
+
+// The gun under the nose becomes two parts of its own.
+function splitGun(parts, turret) {
+  parts.hull.meshes.forEach((mesh) => mesh.updateWorldMatrix(true, false));
+  const { mount, barrel } = takeGun(parts.hull.meshes, turret);
+  for (const [name, pieces] of [['gunMount', mount], ['gunBarrel', barrel]]) {
+    const meshes = pieces.map(({ geometry, material, matrix }) => ({ material, geometry: geometry.applyMatrix4(matrix).translate(-turret.at.x, -turret.at.y, -turret.at.z) }));
+    parts[name] = { meshes, position: turret.at };
+  }
 }
 
 export function craftMaterials(map) {
@@ -95,9 +110,10 @@ export class Rotorcraft {
         mesh.castShadow = mesh.receiveShadow = kind === 'paint' || kind === 'plain';
         joint.add(mesh);
       }
-      this[name] = joint; // hull, rotor, tail
+      this[name] = joint; // hull, rotor, tail, gunMount, gunBarrel
       this.group.add(joint);
     }
+    this.blades = [this.rotor];
   }
 
   setSkin(name) {
@@ -110,6 +126,8 @@ export class Rotorcraft {
     this.rotor.rotation.y = this.angle;
     this.tail.rotation.x = this.angle * 1.7;
   }
+
+  turnGun(yaw, pitch) { turnGun(this, yaw, pitch); }
 
   sync(fm, cmd, dt = 1 / 60) {
     this.group.position.copy(fm.position);

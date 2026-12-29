@@ -1,4 +1,5 @@
 import { anySkin } from './skins.js';
+import { ROSTER, TYPES } from './roster.js';
 import { Track, TRACK } from './track.js';
 
 // PeerJS handles introductions only. Match traffic goes directly to the host.
@@ -28,15 +29,22 @@ function savedName() {
   try { return cleanName(localStorage.getItem(NAME_KEY) ?? ''); } catch { return ''; }
 }
 
-// A pose is position (3), rotation (4), aircraft (0 to 3), flying, life, time in seconds on that
-// pilot's computer, velocity (3).
+// A pose is position (3), rotation (4), aircraft (0 to 3, or 4 for a gunner), flying, life, time in seconds
+// on that pilot's computer, velocity (3), firing the gun. A gunner's rotation is where the gun points.
+const KIND = 7;
 const TIME = 10;
+export const GUNNER = TYPES.length;
+const CREWED = TYPES.indexOf('heli'); // the attack helicopters have a second seat
+const CHANNEL = 'jet-v5'; // raise it when a message changes, so older open pages are refused
 
 function validPose(p) {
-  return Array.isArray(p) && p.length === 14 &&
+  return Array.isArray(p) && p.length === 15 &&
     p.every((n, i) => Number.isFinite(n) && (i === TIME || Math.abs(n) < 1000000)) &&
     Math.abs(Math.hypot(...p.slice(3, 7)) - 1) < 0.01;
 }
+
+// Missiles and flares: a few numbers that missiles.js understands.
+const validEvent = (e) => Array.isArray(e) && e.length > 0 && e.length <= 4 && e.every((n) => Number.isInteger(n) && Math.abs(n) < 10000);
 
 // Positions stop early when older ones are still waiting to leave: a newer one is due soon.
 const POSITIONS = 4096;
@@ -55,14 +63,69 @@ export class Room {
   joining = invite;
   life = 0;
   serial = 0;
+  lastSeat = null;
+  duel = null; // the duel map's game (duel-view.js), which then counts health and rounds. Two pilots only
   count = 0; // newest snapshot sent by the host, or received by a guest
 
-  constructor(onChange, onLoss) {
+  // onEvent: (slot, numbers), a message of missiles.js from another pilot. onSeat: we sat down as a gunner or
+  // fly ourselves again.
+  constructor(onChange, onLoss, onEvent, onSeat) {
     this.onChange = onChange;
     this.onLoss = onLoss;
+    this.onEvent = onEvent;
+    this.onSeat = onSeat;
   }
 
   get active() { return this.id !== null; }
+
+  // Pages on the duel map only meet each other.
+  get channel() { return this.duel ? CHANNEL + '-duel' : CHANNEL; }
+
+  // The pilot whose gunner we are, or null when we fly ourselves.
+  get seat() { return this.pilots[this.id]?.seat ?? null; }
+
+  // The gunner in a pilot's helicopter, or undefined.
+  gunnerOf(slot) { return this.pilots.find((p) => p && p.seat === slot); }
+
+  // Is there a free gunner's seat in that pilot's aircraft?
+  hasSeat(slot) {
+    const p = this.pilots[slot];
+    return !!p && p.seat === null && p.pose?.[KIND] === CREWED && !this.gunnerOf(slot);
+  }
+
+  // Asks for the gunner's seat of another pilot, or null to fly again. The host decides, so two friends
+  // can never get the same one.
+  sit(seat) {
+    if (this.id) this.channels.get(0)?.send({ seat });
+    else {
+      this.board(0, seat);
+      this.refresh();
+    }
+  }
+
+  board(slot, seat) {
+    if (seat !== null && (seat === slot || !this.hasSeat(seat))) return;
+    this.pilots[slot].seat = seat;
+    if (seat !== null) this.empty(slot);
+  }
+
+  // This pilot's aircraft has no second seat any more.
+  empty(slot) {
+    const gunner = this.gunnerOf(slot);
+    if (gunner) gunner.seat = null;
+  }
+
+  // Who is here, and who sits or could sit where. Draws the panel again when that changed.
+  refresh() {
+    const crew = JSON.stringify(this.pilots.map((p, i) => p && [p.name, p.seat, this.hasSeat(i)]));
+    if (crew !== this.crew) {
+      this.crew = crew;
+      this.render();
+    }
+    if (this.seat === this.lastSeat) return;
+    this.lastSeat = this.seat;
+    this.onSeat();
+  }
 
   mount(panel) {
     this.panel = panel;
@@ -100,13 +163,17 @@ export class Room {
     }
     if (this.id === 0) button('Copy invite link', async (e) => {
       const b = e.currentTarget;
-      const link = location.origin + location.pathname + '#join=' + this.peer.id;
+      const link = location.origin + location.pathname + (this.duel ? '?map=duel' : '') + '#join=' + this.peer.id;
       try {
         await navigator.clipboard.writeText(link);
         b.textContent = 'Link copied';
         setTimeout(() => { b.textContent = 'Copy invite link'; }, 2000);
       } catch { window.prompt('Copy invite link', link); }
     });
+    if (this.active) {
+      if (this.seat !== null) button('Leave the gunner seat', () => this.sit(null));
+      else this.pilots.forEach((p, slot) => { if (slot !== this.id && this.hasSeat(slot)) button(`Be ${p.name}'s gunner`, () => this.sit(slot)); });
+    }
     if (this.busy || this.active || this.joining) button(this.id === 0 ? 'End game' : this.active ? 'Leave game' : 'Cancel', () => {
       if (this.joining) history.replaceState(null, '', location.pathname + location.search);
       this.joining = null;
@@ -115,8 +182,8 @@ export class Room {
     const info = document.createElement('div');
     info.setAttribute('role', 'status');
     info.textContent = this.active ? (this.id ? 'Joined' : 'Hosting') + ', ' +
-      this.pilots.filter(Boolean).length + ' of 3 pilots: ' + this.roster()
-      : this.status || (this.joining ? 'You have an invite. Join before flying.' : 'Play with up to two friends.');
+      this.pilots.filter(Boolean).length + ` of ${this.duel ? 2 : 3} pilots: ` + this.roster()
+      : this.status || (this.joining ? 'You have an invite. Join before flying.' : this.duel ? 'Fight one friend, or a bot until they are here.' : 'Play with up to two friends.');
     panel.append(info);
     if (!this.busy && !this.active) {
       const note = document.createElement('small');
@@ -125,15 +192,15 @@ export class Room {
     }
   }
 
-  // The paint of the jet we fly, for the others to see. Older open pages ignore it.
-  setSkin(skin) {
-    this.skin = skin;
+  // Which aircraft we fly (roster.js) and its paint, for the others to see. Older open pages ignore them.
+  setLook(craft, skin) {
+    Object.assign(this, { craft, skin });
     if (!this.active) return;
-    this.pilots[this.id].skin = skin;
-    if (this.id) this.channels.get(0)?.send({ name: this.name, skin });
+    Object.assign(this.pilots[this.id], { craft, skin });
+    if (this.id) this.channels.get(0)?.send({ name: this.name, craft, skin });
   }
 
-  roster() { return this.pilots.filter(Boolean).map(p => p.name).join(', '); }
+  roster() { return this.pilots.filter(Boolean).map(p => p.name + (p.seat === null ? '' : ` (${this.pilots[p.seat]?.name}'s gunner)`)).join(', '); }
 
   close(status) {
     const active = this.active;
@@ -152,6 +219,7 @@ export class Room {
     this.status = status;
     peer?.destroy();
     this.render();
+    this.refresh();
     if (active) this.onChange();
   }
 
@@ -187,10 +255,10 @@ export class Room {
         if (this.peer === peer) this.close('Connection lost. Start or join again.');
       });
       peer.on('connection', c => {
-        if (host || this.peer !== peer || c.label !== 'jet-v3') return c.close();
+        if (host || this.peer !== peer || c.label !== this.channel) return c.close();
         c.on('error', () => c.close());
         c.on('open', () => {
-          const slot = [1, 2].find(i => !this.channels.has(i));
+          const slot = (this.duel ? [1] : [1, 2]).find(i => !this.channels.has(i));
           if (this.peer !== peer || !slot) return c.close();
           c.lastSeen = performance.now();
           this.channels.set(slot, c);
@@ -203,61 +271,76 @@ export class Room {
               this.pose(slot, msg);
               this.follow(slot);
               this.share(slot);
+              this.refresh();
             } else if (Array.isArray(msg) && msg.length === 3) this.hit(slot, ...msg);
-            else if (typeof msg?.name === 'string') {
+            else if (this.duel && msg?.duel) this.duel.heard(slot, msg.duel);
+            else if (validEvent(msg?.event)) {
+              this.onEvent(slot, msg.event);
+              this.pass(slot, msg.event);
+            }
+            else if (msg?.seat === null || slots.includes(msg?.seat)) {
+              this.board(slot, msg.seat);
+              this.refresh();
+            } else if (typeof msg?.name === 'string') {
               this.pilots[slot].name = cleanName(msg.name) || this.pilots[slot].name;
               this.pilots[slot].skin = anySkin(msg.skin);
-              this.render();
+              this.pilots[slot].craft = Object.hasOwn(ROSTER, String(msg.craft)) ? msg.craft : undefined;
+              this.refresh();
             }
           });
           c.on('close', () => {
             if (this.channels.get(slot) !== c) return;
             this.channels.delete(slot);
+            this.empty(slot);
             this.pilots[slot] = this.tracks[slot] = null;
-            this.render();
+            this.refresh();
           });
         });
       });
       peer.on('open', () => {
         if (this.peer !== peer) return;
         if (!host) {
-          this.pilots = [{ ...this.pilot(this.name), skin: this.skin }, null, null];
+          this.pilots = [{ ...this.pilot(this.name), craft: this.craft, skin: this.skin }, null, null];
           this.ready(0);
           return;
         }
         // reliable: false lets a newer message pass a lost one. Nothing is dropped, so hits
         // still arrive, only not always in order.
-        const c = peer.connect(host, { label: 'jet-v3', reliable: false, serialization: 'json' });
+        const c = peer.connect(host, { label: this.channel, reliable: false, serialization: 'json' });
         this.channels.set(0, c);
         const lost = () => {
           if (this.peer === peer) this.close(this.active ? 'Host left or connection lost.' : 'Room full or unavailable.');
         };
         c.on('error', lost);
         c.on('close', lost);
-        c.on('open', () => c.send({ name: this.name, skin: this.skin }));
+        c.on('open', () => c.send({ name: this.name, craft: this.craft, skin: this.skin }));
         c.on('data', msg => {
+          if (this.peer === peer && this.active && validEvent(msg?.event)) {
+            if (slots.includes(msg.from) && msg.from !== this.id) this.onEvent(msg.from, msg.event);
+            return;
+          }
           if (this.peer !== peer || ![1, 2].includes(msg?.id) || !Number.isInteger(msg.n) || !Array.isArray(msg.players) ||
               msg.players.length !== 3 || !msg.players[msg.id] || !msg.players[0] ||
               !slots.every(i => {
                 const p = msg.players[i];
                 return p === null || (p && typeof p.name === 'string' && p.name.length <= NAME_MAX * 2 && Number.isInteger(p.hp) && Number.isInteger(p.score) &&
-                  Number.isInteger(p.key) && (p.pose === null || validPose(p.pose)));
+                  Number.isInteger(p.key) && (p.seat === null || slots.includes(p.seat)) && (p.pose === null || validPose(p.pose)));
               })) return;
           c.lastSeen = performance.now();
           if (msg.n <= this.count) return; // a newer one is already here
           this.count = msg.n;
-          const before = this.roster();
           this.pilots = msg.players;
+          this.duel?.read(msg.duel);
           if (!this.active) this.ready(msg.id);
-          else if (before !== this.roster()) this.render();
           slots.forEach(i => this.follow(i));
+          this.refresh();
           this.checkLoss();
         });
       });
     } catch { fail(); }
   }
 
-  pilot(name) { return { name, hp: 100, score: 0, key: ++this.serial, pose: null }; }
+  pilot(name) { return { name, hp: 100, score: 0, key: ++this.serial, pose: null, seat: null }; }
 
   ready(id) {
     clearTimeout(this.timer);
@@ -279,6 +362,23 @@ export class Room {
     if (this.id) return send(this.channels.get(0), this.local, POSITIONS);
     this.pose(0, this.local);
     this.share(0);
+    this.refresh();
+  }
+
+  // For the duel: from a guest to the host.
+  tellHost(message) {
+    if (this.active && this.id) send(this.channels.get(0), message);
+  }
+
+  // Tells the others what our missiles and flares do.
+  tell(event) {
+    if (!this.active) return;
+    if (this.id) send(this.channels.get(0), { event });
+    else this.pass(0, event);
+  }
+
+  pass(from, event) {
+    for (const [slot, c] of this.channels) if (slot !== from) send(c, { from, event });
   }
 
   // The host passes a guest's update on as soon as it arrives. A timer here would make the
@@ -286,7 +386,7 @@ export class Room {
   share(from) {
     this.count++;
     for (const [slot, c] of this.channels) {
-      if (slot !== from) send(c, { n: this.count, id: slot, players: this.pilots }, POSITIONS);
+      if (slot !== from) send(c, { n: this.count, id: slot, players: this.pilots, duel: this.duel?.pack() }, POSITIONS);
     }
   }
 
@@ -309,6 +409,7 @@ export class Room {
       p.key = ++this.serial;
     }
     p.pose = pose;
+    if (pose[KIND] !== CREWED) this.empty(id);
   }
 
   hit(from, to, key, amount) {
@@ -316,6 +417,8 @@ export class Room {
     if (!slots.includes(to) || from === to || !Number.isFinite(amount) || amount <= 0) return;
     const p = this.pilots[to];
     if (!p?.pose?.[8] || p.key !== key || !p.hp || !this.pilots[from]?.pose?.[8]) return;
+    if (p.seat !== null || this.pilots[from].seat === to) return; // a gunner has no aircraft, and cannot hit the own one
+    if (this.duel) return this.duel.shot(to, amount);
     p.hp = Math.max(0, p.hp - Math.ceil(amount));
     if (!p.hp) this.pilots[from].score++;
     this.checkLoss();

@@ -1,7 +1,11 @@
 // Island terrain, water, sky, clouds, trees and a small town.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { fbm, smoothstep, mulberry32, SUN } from './noise.js';
+import { touchLand, touchBox, nearLand } from './impact.js';
 import { planSites, shapeGround, nearSite, buildPlaces } from './places.js';
+
+export { fbm, smoothstep, mulberry32 };
 
 export const WORLD = {
   size: 11000,
@@ -10,50 +14,12 @@ export const WORLD = {
   bound: 4800, // combat area half width
 };
 
+const DUEL_EDGE = 800; // m from the middle of the city: how far a duel may go
+
 const N = WORLD.segments;
 const S = WORLD.size;
 const HALF = S / 2;
 const CELL = S / N;
-
-function hash2(ix, iz, seed) {
-  let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ Math.imul(seed, 2246822519);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-
-function valueNoise(x, z, seed) {
-  const ix = Math.floor(x);
-  const iz = Math.floor(z);
-  const fx = x - ix;
-  const fz = z - iz;
-  const ux = fx * fx * (3 - 2 * fx);
-  const uz = fz * fz * (3 - 2 * fz);
-  const a = hash2(ix, iz, seed);
-  const b = hash2(ix + 1, iz, seed);
-  const c = hash2(ix, iz + 1, seed);
-  const d = hash2(ix + 1, iz + 1, seed);
-  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
-}
-
-export function fbm(x, z, octaves, seed) {
-  let sum = 0;
-  let amp = 0.5;
-  let freq = 1;
-  let norm = 0;
-  for (let i = 0; i < octaves; i++) {
-    sum += amp * valueNoise(x * freq, z * freq, seed + i * 17);
-    norm += amp;
-    amp *= 0.5;
-    freq *= 2.03;
-  }
-  return sum / norm;
-}
-
-export const smoothstep = (a, b, x) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 function terrainHeightRaw(x, z) {
   const s = 1 / 1500;
@@ -68,16 +34,6 @@ function terrainHeightRaw(x, z) {
 
 // Where forests grow. Used for both tree placement and the darker forest floor.
 const forestAt = (x, z) => fbm(x / 700, z / 700, 2, 99);
-
-export function mulberry32(seed) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 export const GLSL_NOISE = /* glsl */ `
 float wHash(vec2 p) {
@@ -103,7 +59,7 @@ float wFbm(vec2 p) {
 }`;
 
 // Low evening-ish sun: long shadows give the land depth.
-export const SUN_DIR = new THREE.Vector3(-0.55, 0.42, 0.45).normalize();
+export const SUN_DIR = new THREE.Vector3(...SUN).normalize();
 export const SUN_GLOW = new THREE.Color('#ffd9a8');
 export const v3 = (v) => `vec3(${v.x.toFixed(4)}, ${v.y.toFixed(4)}, ${v.z.toFixed(4)})`;
 export const c3 = (c) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
@@ -622,7 +578,8 @@ class Forest {
   }
 }
 
-export function createWorld(scene, renderer) {
+// duel: the duel map, the same island with a changed city (duel-city.js) and no targets.
+export function createWorld(scene, renderer, { duel = false } = {}) {
   const look = { ...DEFAULT_LOOK };
   scene.fog = new THREE.Fog(look.haze, look.hazeDensity, look.hazeFalloff);
   const time = { value: 0 };
@@ -710,7 +667,7 @@ export function createWorld(scene, renderer) {
   for (let iz = 0; iz <= N; iz++) {
     for (let ix = 0; ix <= N; ix++) heights[iz * (N + 1) + ix] = terrainHeightRaw(-HALF + ix * CELL, -HALF + iz * CELL);
   }
-  const sites = planSites(groundHeight, mulberry32(4242), WORLD.bound);
+  const sites = planSites(groundHeight, mulberry32(4242), WORLD.bound, duel);
   shapeGround(heights, pave, sites, N, CELL, HALF);
 
   const geo = new THREE.PlaneGeometry(S, S, N, N);
@@ -912,10 +869,37 @@ export function createWorld(scene, renderer) {
     return false;
   }
 
+  // The same ball against land, sea and buildings, with the way out of them. For impact.js.
+  const _side = { n: new THREE.Vector3(), depth: 0 };
+  function touch(p, r, hit, near) {
+    const land = touchLand(p, r, hit, groundHeight);
+    if (!near) return land;
+    _side.depth = land ? hit.depth : 0;
+    let found = false;
+    for (const set of sets) {
+      if (p.x < set.min[0] - r || p.x > set.max[0] + r || p.y > set.max[1] + r || p.z < set.min[2] - r || p.z > set.max[2] + r) continue;
+      for (const { min, max } of set.boxes) {
+        const [hx, hy, hz] = [(max[0] - min[0]) / 2, (max[1] - min[1]) / 2, (max[2] - min[2]) / 2];
+        found = touchBox(p.x - min[0] - hx, p.y - min[1] - hy, p.z - min[2] - hz, hx, hy, hz, r, _side) || found;
+      }
+    }
+    if (found) {
+      hit.n.copy(_side.n);
+      hit.depth = _side.depth;
+      hit.water = false;
+    }
+    return land || found;
+  }
+
+  const middle = townSite?.city?.site;
   return {
+    // The duel's bases: where each pilot starts and lands to repair, and where the anti-air gun stands.
+    ...(duel && { bases: townSite.city.bases, noTargets: true, bounds: { x0: middle.x - DUEL_EDGE, x1: middle.x + DUEL_EDGE, z0: middle.z - DUEL_EDGE, z1: middle.z + DUEL_EDGE } }),
     groundHeight,
     slopeAt,
     town,
+    touch,
+    nearSolid: (p, reach) => nearLand(p, reach, groundHeight) || insideBuilding(p, reach),
     buildingHit,
     insideBuilding,
     rooftops, // flat roofs soldiers can stand on

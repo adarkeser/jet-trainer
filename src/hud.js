@@ -3,9 +3,12 @@ import * as THREE from 'three';
 import { TUNING } from './flight.js';
 import { BOMBS } from './bombs.js';
 import { SEE } from './targets.js';
+import { SEEKER } from './missiles.js';
 import { siteDistance } from './places.js';
 import { Radar } from './radar.js';
 import { drawHelmetHud } from './helmet-hud.js';
+import { drawAttackHud } from './attack-hud.js';
+import { drawGunnerHud } from './gunner-hud.js';
 
 const INK = '#e2fbef';
 const BEST = '#8effc7';
@@ -24,6 +27,7 @@ const DRONE_NEAR = 500; // m, drones get a marker only this close
 const PLACE_NEAR = 1000; // place pins hide once you are this close to the place's edge
 const UP = new THREE.Vector3(0, 1, 0);
 const GUN_DOTS = 14;
+const HELMETS = { attack: drawAttackHud, scout: drawHelmetHud }; // the helicopters' symbols from the seat
 
 const _v = new THREE.Vector3();
 const _h = new THREE.Vector3();
@@ -141,7 +145,7 @@ export class Hud {
     this.time += s.dt;
     ctx.clearRect(0, 0, this.w, this.h);
     const poly = this.layout(s);
-    const helmet = s.heli?.helmet && s.cameraMode === 'cockpit'; // its own symbols, see helmet-hud.js
+    const helmet = s.gunner ? drawGunnerHud : s.cameraMode === 'cockpit' ? HELMETS[s.heli?.helmet] : null; // draws its own symbols
     ctx.save();
     ctx.lineWidth = 1.6;
     ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
@@ -150,6 +154,8 @@ export class Hud {
     this.places(s);
     this.targets(s);
     this.bombCircle(s);
+    this.lockBox(s);
+    this.incoming(s);
 
     ctx.save();
     if (poly) {
@@ -169,7 +175,7 @@ export class Hud {
     // Looking away from the glass in cockpit view (free look): no flight symbols at all.
     const offGlass = s.cameraMode === 'cockpit' && s.glass && !s.crashed && !poly;
     if (helmet) {
-      if (!s.crashed) drawHelmetHud(this, s);
+      if (!s.crashed) helmet(this, s);
     } else if (!s.crashed && !offGlass) {
       if (poly) this.ladder(s);
       this.markers(s);
@@ -186,9 +192,12 @@ export class Hud {
     ctx.restore();
 
     ctx.strokeStyle = this.ink;
-    this.score(s);
+    if (s.duel) this.duel(s);
+    else this.score(s);
     if (s.lane) this.lane(s);
-    if (s.stats) this.statsPanel(s.stats, s.room?.active ? 122 : s.lane ? 98 : 74);
+    if (s.health !== null && s.health < 100 && !s.crashed) this.text(`HP ${Math.ceil(s.health)}`, this.w - 28, 76, { size: 16, weight: 700, align: 'right', color: s.health < 35 ? DANGER : INK });
+    this.hurt(s);
+    if (s.stats) this.statsPanel(s.stats, s.duel ? 146 : s.room?.active ? 122 : s.lane || s.health < 100 ? 98 : 74);
     if (s.toast) this.text(s.toast, this.w / 2, 104, { size: 15, weight: 700, align: 'center', color: WARN });
     this.info(s, helmet);
     if (!helmet) this.inputs(s);
@@ -368,6 +377,91 @@ export class Hud {
     ctx.restore();
   }
 
+  // Red at the edges for a moment when something hits us.
+  hurt(s) {
+    if (s.hurtAge >= 0.4 || s.crashed) return;
+    const { ctx } = this;
+    ctx.save();
+    ctx.shadowBlur = 0; // blurring the whole screen every frame is very slow
+    ctx.shadowColor = 'transparent';
+    ctx.globalAlpha = 1 - s.hurtAge / 0.4;
+    this.redEdge ??= redEdge();
+    ctx.drawImage(this.redEdge, 0, 0, this.w, this.h);
+    ctx.restore();
+  }
+
+  // Four small T marks round a place, like BF6's jet sight. half: from the middle to their outer ends.
+  marks(x, y, half) {
+    const at = half * 0.74; // where the bar of the T sits
+    const bar = half * 0.16;
+    for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      this.line([x + a * at, y + b * at], [x + a * half, y + b * half]);
+      this.line([x + a * (at - bar), y + b * (at + bar)], [x + a * (at + bar), y + b * (at - bar)]);
+    }
+  }
+
+  // What our missiles are locking on to: the marks close in on it while the lock builds up, open again
+  // while it drains, and are red once it is there. Drawn over the world, so the cockpit glass does not cut it.
+  lockBox(s) {
+    const m = s.missiles;
+    if (!m?.selected || !m.target || s.crashed) return;
+    const p = this.project(s.camera, m.target.pos);
+    if (!p) return;
+    const { ctx } = this;
+    const [x, y] = p;
+    const r = 15 + 17 * (1 - m.lock);
+    const color = m.locked ? DANGER : BEST; // orange is only for those who lock on to us
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    if (!m.inside) ctx.globalAlpha = 0.6; // it is draining
+    this.marks(x, y, r);
+    this.text(m.locked ? 'Locked' : 'Locking', x, y + r + 12, { size: 13, weight: 700, align: 'center', color });
+    ctx.restore();
+  }
+
+  // Missiles that chase us: a red ring on each, or an arrow around the middle toward it.
+  incoming(s) {
+    if (s.crashed) return;
+    const { ctx } = this;
+    for (const pos of s.missiles?.incoming || []) {
+      const p = this.project(s.camera, pos);
+      ctx.save();
+      ctx.strokeStyle = ctx.fillStyle = DANGER;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (p && p[0] > 20 && p[0] < this.w - 20 && p[1] > 20 && p[1] < this.h - 20) {
+        ctx.arc(p[0], p[1], 9, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        _v.copy(pos).applyMatrix4(s.camera.matrixWorldInverse);
+        // Behind us is at the bottom, whether it comes from a bit above or below.
+        const ang = Math.atan2(_v.z > 0 ? _v.z + Math.abs(_v.y) : -_v.y, _v.x);
+        const R = Math.min(this.w, this.h) * 0.32;
+        ctx.translate(this.w / 2 + Math.cos(ang) * R, this.h / 2 + Math.sin(ang) * R);
+        ctx.rotate(ang);
+        ctx.moveTo(18, 0);
+        ctx.lineTo(-9, -13);
+        ctx.lineTo(-3, 0);
+        ctx.lineTo(-9, 13);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  // With missiles in hand, after BF6: four marks that move with the nose. A target locks inside a square
+  // 3 times as big (SEEKER).
+  missileSight(s, x, y) {
+    const { ctx } = this;
+    ctx.save();
+    ctx.lineWidth = this.L.glass ? 1.5 : 1.8;
+    ctx.globalAlpha = this.L.glass ? 0.95 : this.alpha;
+    this.marks(x, y, SEEKER.box / SEEKER.marks / Math.tan((s.camera.fov * DEG) / 2) * this.h / 2);
+    ctx.restore();
+  }
+
   // The sight, hit markers and kill messages.
   gunHud(s) {
     const { ctx } = this;
@@ -385,7 +479,10 @@ export class Hud {
     }
     const glass = this.L.glass;
     let R = 0;
-    if (glass) this.glassSight(s, x, y);
+    if (s.missiles?.selected) {
+      this.missileSight(s, x, y);
+      R = 20;
+    } else if (glass) this.glassSight(s, x, y);
     else R = this.dotSight(s, x, y);
 
     const kill = s.killAge < 0.35;
@@ -400,7 +497,7 @@ export class Hud {
       }
       ctx.restore();
     }
-    if (s.killAge < 1.6) this.text(s.killText || 'Target destroyed', x, y + (glass ? 46 : R + 20), { size: 16, weight: 700, align: 'center', color: DANGER });
+    if (s.killAge < 1.6) this.text(s.killText || 'Target destroyed', x, y + (s.missiles?.selected ? 64 : glass ? 46 : R + 20), { size: 16, weight: 700, align: 'center', color: DANGER });
   }
 
   // Rockets, drawn like BF6's heli HUD: two green split bars, one each side of where a rocket
@@ -499,7 +596,7 @@ export class Hud {
       // Only nearby soldiers and pilots get markers, and vehicles within drawing range,
       // so the screen stays readable.
       if ((soldier || t.kind === 'air') && dist > 2000 && !arrows.has(t)) continue;
-      if (dist > SEE && !arrows.has(t) && t.kind !== 'jet') continue;
+      if (dist > SEE && !arrows.has(t) && t.kind !== 'jet' && !(t.kind === 'heli' && dist < 3000)) continue;
       const p = this.project(cam, t.pos);
       const onScreen = p && p[0] > 20 && p[0] < this.w - 20 && p[1] > 20 && p[1] < this.h - 20;
       ctx.save();
@@ -510,6 +607,7 @@ export class Hud {
         const [x, y] = p;
         const yy = y - 16;
         if (t.kind === 'jet') this.radar.jet(ctx, x, yy, 0, 0.95, color);
+        else if (t.kind === 'heli') this.radar.heli(ctx, x, yy, 0, 0.95, color);
         else {
           ctx.beginPath();
           if (t.kind === 'air') {
@@ -575,16 +673,92 @@ export class Hud {
         if (!p) return;
         const weight = i === id ? 700 : 400;
         this.text(String(p.score), this.w - 28, y, { size: 16, weight, align: 'right' });
-        this.text(p.name, this.w - 64, y, { size: 16, weight, align: 'right' });
+        this.text(p.seat === null ? p.name : `${p.name}, gunner`, this.w - 64, y, { size: 16, weight, align: 'right' });
         y += 23;
       });
-      this.text('HP ' + pilots[id].hp, this.w - 28, y + 3, { size: 13, align: 'right' });
+      this.text('HP ' + (pilots[s.room.seat ?? id]?.hp ?? 0), this.w - 28, y + 3, { size: 13, align: 'right' });
       return;
     }
     const sc = s.score;
     const acc = sc.shots ? Math.round((100 * sc.hits) / sc.shots) : 0;
     this.text(`Kills ${sc.kills}`, this.w - 28, 30, { size: 17, weight: 700, align: 'right' });
     this.text(`Hits ${sc.hits}     Accuracy ${acc}%`, this.w - 28, 52, { size: 13, align: 'right' });
+  }
+
+  // The duel, both views. Top right: rounds won, our health and the repairs left, one square each. The pad
+  // has a pin, and what happens in the round is in warnings.
+  duel(s) {
+    const { ctx } = this;
+    const d = s.duel;
+    const x = this.w - 28;
+    d.names.forEach((name, i) => {
+      const y = 30 + i * 23;
+      this.text(String(d.wins[i]), x, y, { size: 16, weight: 700, align: 'right', color: i ? DANGER : FRIEND });
+      this.text(name, x - 24, y, { size: 16, weight: i ? 400 : 700, align: 'right', color: INK });
+    });
+    if (d.phase === 'wait') return;
+    this.text(`HP ${Math.ceil(d.health)}`, x, 82, { size: 18, weight: 700, align: 'right', color: d.health < 35 ? DANGER : INK });
+    ctx.save();
+    ctx.fillStyle = ctx.strokeStyle = this.best;
+    for (let i = 0; i < 2; i++) ctx[i < d.repairs ? 'fillRect' : 'strokeRect'](x - 10 - i * 16, 101, 10, 10);
+    ctx.restore();
+    this.text(d.repairs < 2 ? `Repairs, next in ${Math.ceil(d.next)}` : 'Repairs', x - 36, 107, { size: 13, align: 'right', color: INK });
+    // The pin, bright when we need it.
+    const p = this.project(s.camera, _c.copy(d.pad).setY(d.pad.y + 8));
+    if (!p || s.crashed || d.phase !== 'fight' || d.overPad) return;
+    ctx.save();
+    ctx.globalAlpha = d.health < 100 && d.repairs ? 1 : 0.5;
+    ctx.fillStyle = FRIEND;
+    ctx.beginPath();
+    ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0] + 6, p[1] - 10); ctx.lineTo(p[0] - 6, p[1] - 10);
+    ctx.closePath();
+    ctx.fill();
+    this.text(`Repair  ${Math.round(d.pad.distanceTo(s.fm.position))} m`, p[0], p[1] - 21, { size: 12, weight: 600, align: 'center', color: FRIEND });
+    ctx.restore();
+  }
+
+  // The words in the middle of the duel. Returns true when nothing else belongs there.
+  duelWords(s, cx, cy) {
+    const d = s.duel;
+    const { ctx } = this;
+    const [, them] = d.names;
+    const big = (str, color = INK) => this.text(str, cx, cy - 90, { size: 44, weight: 700, align: 'center', color });
+    const small = (str, color = INK) => this.text(str, cx, cy - 48, { size: 18, align: 'center', color });
+    if (d.phase === 'wait') {
+      if (!d.online) return false; // the practice starts by itself
+      big('Waiting');
+      small(`${them === 'Your friend' ? 'Your friend is' : `${them} is`} not flying yet`);
+      return false;
+    }
+    if (d.phase === 'ready') {
+      big(d.absent ? `Round ${d.round}` : String(Math.max(1, Math.ceil(3 - d.time))));
+      small(d.absent ? `Waiting for ${them}` : `Round ${d.round} against ${them}`);
+      return true;
+    }
+    if (d.phase === 'point') {
+      big(d.won ? 'You won the round' : `${them} won the round`, d.won ? BEST : DANGER);
+      small(`${d.wins[0]} : ${d.wins[1]}`);
+      return true;
+    }
+    if (d.phase === 'over') {
+      big(d.won ? 'You won the match' : `${them} won the match`, d.won ? BEST : DANGER);
+      small(`${d.wins[0]} : ${d.wins[1]}     Press ${s.keyNames.respawn} for a new match`);
+      return true;
+    }
+    if (s.crashed) return true;
+    if (d.time < 1.2) big('Go');
+    else if (d.away) small(`${them} is away and loses the round in ${d.away}`, WARN);
+    else if (d.revealed && d.time < 63) small('You see each other through walls now', WARN);
+    if (d.repairing > 0) {
+      ctx.strokeStyle = this.ink;
+      ctx.strokeRect(cx - 70, cy + 84, 140, 8);
+      ctx.fillStyle = BEST;
+      ctx.fillRect(cx - 70, cy + 84, 140 * Math.min(1, d.repairing), 8);
+      this.text('Repairing', cx, cy + 106, { size: 16, weight: 700, align: 'center', color: BEST });
+    } else if (d.overPad && d.health < 100) {
+      this.text(d.repairs ? 'Land here to repair' : `No repairs left, next in ${Math.ceil(d.next)}`, cx, cy + 100, { size: 16, weight: 700, align: 'center', color: d.repairs ? BEST : WARN });
+    }
+    return false;
   }
 
   // The lane game, both views: the road from our base (left) to theirs, with the gun posts as
@@ -621,14 +795,6 @@ export class Hud {
     const sec = Math.ceil(left);
     this.text(`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`, x + w / 2, y + 22, { size: 14, weight: 700, align: 'center', color: INK });
     this.text(`HP ${Math.ceil(health)}`, this.w - 28, 76, { size: 16, weight: 700, align: 'right', color: health < 35 ? DANGER : INK });
-    // A short red edge when something hits us.
-    if (s.hurtAge < 0.4 && !s.crashed) {
-      ctx.shadowBlur = 0; // blurring the whole screen every frame is very slow
-      ctx.shadowColor = 'transparent';
-      ctx.globalAlpha = 1 - s.hurtAge / 0.4;
-      this.redEdge ??= redEdge();
-      ctx.drawImage(this.redEdge, 0, 0, this.w, this.h);
-    }
     ctx.restore();
   }
 
@@ -732,10 +898,10 @@ export class Hud {
     const fm = s.fm;
     const y = minY + (maxY - minY) * 0.64;
     const thr = fm.maneuver || (fm.boost ? `AB ${Math.ceil(fm.fuel * TUNING.boostSeconds)}` : fm.throttle > 0 ? 'MIL' : fm.throttle < 0 ? 'BRK' : 'CRZ');
-    const wpn = s.bombs && s.bombs.selected ? `BOMB ${s.bombs.ammo}` : 'GUN';
+    const wpn = s.bombs && s.bombs.selected ? `BOMB ${s.bombs.ammo}` : s.missiles?.selected ? `MSL ${s.missiles.ammo}` : 'GUN';
     const left = [`M ${(fm.kmh / 1225).toFixed(2)}`, `G ${fm.g.toFixed(1)}`, thr, wpn];
     const gun = s.gun.overheated ? 'GUN OVHT' : s.gun.heat > 0.75 ? 'GUN HOT' : '';
-    const right = [`AL ${Math.max(0, Math.round(s.agl))}`, `TURN ${Math.round(fm.turnEff * 100)}`, gun].filter(Boolean);
+    const right = [`AL ${Math.max(0, Math.round(s.agl))}`, `TURN ${Math.round(fm.turnEff * 100)}`, s.flares.left ? `FLR ${Math.ceil(s.flares.left)}` : 'FLR RDY', gun].filter(Boolean);
     const font = { size: 12, weight: 700 };
     left.forEach((t, i) => this.text(t, cx - tapeOff + 14, y + i * 15, { ...font, color: i === 2 && fm.boost ? WARN : this.ink }));
     right.forEach((t, i) => this.text(t, cx + tapeOff - 8, y + i * 15, { ...font, align: 'right', color: t.startsWith('GUN ') ? WARN : this.ink }));
@@ -747,6 +913,11 @@ export class Hud {
     let y = this.h - 132;
     if (this.L.glass || helmet) {
       // Flight numbers are on the glass or in the helmet in cockpit view; keep only the top-left lines.
+      if (s.gunner) {
+        this.text(`${s.gunner.pilot}'s gunner`, 28, 30, { size: 17, weight: 700, color: INK });
+        this.text(`${s.keyNames.fire} fire     ${s.keyNames.zoom} zoom     ${s.keyNames.camera} camera     ${s.keyNames.menu} settings`, 28, 52, { size: 13, color: INK });
+        return;
+      }
       this.text(s.presetName, 28, 30, { size: 17, weight: 700, color: INK });
       this.text(`${s.keyNames.fire} fire     ${s.keyNames.menu} settings     ${s.keyNames.camera} camera     ${s.keyNames.respawn} respawn`, 28, 52, { size: 13, color: INK });
       return;
@@ -766,11 +937,17 @@ export class Hud {
     this.text(`Camera: ${s.cameraMode === 'chase' ? 'chase' : 'cockpit'}`, x, y, { size: 14 });
     const r = s.rockets;
     const wpn = s.bombs?.selected ? `Bombs ${s.bombs.ammo}/${s.bombs.capacity}`
+      : s.missiles?.selected ? (s.missiles.ammo ? `Missiles ${s.missiles.ammo}/${s.missiles.capacity}` : 'Missiles, reloading')
       : !r?.selected ? 'Machine gun' : r.reloading ? 'Rockets, reloading' : `Rockets ${r.ammo}/${r.capacity}`;
-    this.text(`Weapon: ${wpn}   (1 gun, 2 ${s.bombs ? 'bombs' : 'rockets'})`, x, y - 96, { size: 14, weight: 700 });
+    this.text(`Weapon: ${wpn}   (1 gun, 2 ${s.bombs ? 'bombs' : r ? 'rockets' : 'missiles'})`, x, y - 96, { size: 14, weight: 700 });
+    this.flares(s, x, y - 118);
 
     this.text(s.presetName, 28, 30, { size: 17, weight: 700 });
     this.text(`${s.keyNames.fire} fire     ${s.keyNames.menu} settings     ${s.keyNames.camera} camera     ${s.keyNames.respawn} respawn`, 28, 52, { size: 13 });
+  }
+
+  flares({ flares: { left }, keyNames }, x, y) {
+    this.text(left ? `Flares in ${Math.ceil(left)}` : `Flares ready   (${keyNames.flares})`, x, y, { size: 14, weight: 700, color: left ? this.ink : this.best });
   }
 
   // Bottom left in a helicopter: climb or sink rate, height of the wheels, G and the weapon.
@@ -783,7 +960,13 @@ export class Hud {
     this.text(`Camera: ${s.cameraMode === 'chase' ? 'chase' : 'cockpit'}`, x, y + 72, { size: 14 });
     const r = s.rockets;
     const weapon = !r.selected ? gunName : r.reloading ? 'Rockets, reloading' : `Rockets ${r.ammo}/${r.capacity}`;
-    this.text(`Weapon: ${weapon}   (1 rockets, 2 gun)`, x, y - 24, { size: 14, weight: 700 });
+    const { crewed, gunner } = s.heli;
+    this.text(crewed ? `${weapon}   (${gunner ? `${gunner} at the gun` : 'no gunner'})` : `Weapon: ${weapon}   (1 rockets, 2 gun)`, x, y - 24, { size: 14, weight: 700 });
+    this.flares(s, x, y - (s.skill ? 68 : 46));
+    if (s.skill) {
+      const { name, active, left } = s.skill;
+      this.text(active ? name : left ? `${name} in ${Math.ceil(left)}` : `${name} ready   (${s.keyNames.skill})`, x, y - 46, { size: 14, weight: 700, color: active ? WARN : left ? this.ink : this.best });
+    }
     this.text(s.presetName, 28, 30, { size: 17, weight: 700 });
     this.text(`${s.keyNames.fire} fire     ${s.keyNames.menu} settings     ${s.keyNames.camera} camera     ${s.keyNames.respawn} respawn`, 28, 52, { size: 13 });
   }
@@ -848,6 +1031,7 @@ export class Hud {
   warnings(s) {
     const cx = this.w / 2;
     const cy = this.h / 2;
+    if (s.duel && this.duelWords(s, cx, cy)) return;
     if (s.lane?.over) {
       const { winner } = s.lane.over;
       this.text(winner === null ? 'Draw' : winner ? 'You lost' : 'You won', cx, cy - 20, { size: 44, weight: 700, align: 'center' });
@@ -855,7 +1039,7 @@ export class Hud {
       return;
     }
     if (s.crashed) {
-      this.text(s.lane?.shot ? 'Shot down' : 'Crashed', cx, cy - 20, { size: 44, weight: 700, align: 'center' });
+      this.text(s.lane?.shot || s.shot ? 'Shot down' : 'Crashed', cx, cy - 20, { size: 44, weight: 700, align: 'center' });
       this.text(s.lane?.wait > 0 ? `Fly again in ${Math.ceil(s.lane.wait)}` : s.restarts ? '' : `Press ${s.keyNames.respawn} to fly again`, cx, cy + 22, { size: 18, align: 'center' });
       return;
     }

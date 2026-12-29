@@ -62,7 +62,8 @@ function samplePoints(s) {
 }
 
 // Pick a spot for every site: dry, flat enough, apart from the others, inside the combat area.
-export function planSites(groundHeight, rand, bound) {
+// duel: the city gets the places of the duel map.
+export function planSites(groundHeight, rand, bound, duel = false) {
   const sites = [];
   const clear = (s, gap) => sites.every((o) => Math.hypot(o.x - s.x, o.z - s.z) > gap + reach(o) + reach(s));
   const evaluate = (s) => {
@@ -113,7 +114,7 @@ export function planSites(groundHeight, rand, bound) {
 
   // The city is wider than the town these spots were chosen around, so nothing else had to move.
   const town = sites.find((s) => s.kind === 'town');
-  if (town) town.city = planCity(Object.assign(town, { r: CITY.r, fall: CITY.fall }));
+  if (town) town.city = planCity(Object.assign(town, { r: CITY.r, fall: CITY.fall }), duel);
   return sites;
 }
 

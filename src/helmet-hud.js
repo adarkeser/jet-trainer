@@ -13,11 +13,11 @@ const BOX = { y: 229, w: 84, h: 27 }; // stick and yaw, half sizes
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 // A cross with an open middle, from r0 to r1.
-function cross(hud, x, y, r0, r1) {
+export function cross(hud, x, y, r0, r1) {
   for (const [a, b] of SIDES) hud.line([x + a * r0, y + b * r0], [x + a * r1, y + b * r1]);
 }
 
-function dot(ctx, x, y, r) {
+export function dot(ctx, x, y, r) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
@@ -114,6 +114,7 @@ function weapons(s, u, X, Y, write, ctx) {
     ['ROCKETS ' + (r.reloading ? 'RELOAD' : `${r.ammo}/${r.capacity}`), r.selected, r.reloading ? r.reload : 0, WARN],
     ['MINIGUN ' + (gun.overheated ? 'HOT' : 'READY'), !r.selected, gun.heat, gun.overheated ? DANGER : gun.heat > 0.75 ? WARN : INK],
   ];
+  write(s.flares.left ? `FLARES ${Math.ceil(s.flares.left)}` : 'FLARES READY', 240, 221 + 2 * 38, { alpha: s.flares.left ? 0.6 : 1 });
   list.forEach(([name, on, share, color], i) => {
     const y = 221 + i * 38;
     write(name, 240, y, { alpha: on ? 1 : 0.6 });
@@ -156,15 +157,20 @@ function sights(hud, s, u, X, Y) {
     cross(hud, x, y, 27 * u, 39 * u);
   }
   ctx.restore();
+  hitMarks(hud, s, x, y, u, INK);
+}
 
+// Hits and kills at the sight. below: how far under it the message is.
+export function hitMarks(hud, s, x, y, u, ink, below = 62) {
+  const { ctx } = hud;
   const kill = s.killAge < 0.35;
   if (s.hitAge < 0.15 || kill) {
     ctx.save();
-    ctx.strokeStyle = kill ? DANGER : INK;
+    ctx.strokeStyle = kill ? DANGER : ink;
     ctx.lineWidth = (kill ? 3 : 2.2) * u;
     const [r0, r1] = kill ? [9, 24] : [9, 18];
     for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) hud.line([x + a * r0 * u, y + b * r0 * u], [x + a * r1 * u, y + b * r1 * u]);
     ctx.restore();
   }
-  if (s.killAge < 1.6) hud.text(s.killText || 'Target destroyed', x, y + 62 * u, { size: 16, weight: 700, align: 'center', color: DANGER });
+  if (s.killAge < 1.6) hud.text(s.killText || 'Target destroyed', x, y + below * u, { size: 16, weight: 700, align: 'center', color: DANGER });
 }

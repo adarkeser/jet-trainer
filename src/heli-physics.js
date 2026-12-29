@@ -1,28 +1,32 @@
-// The second helicopter flight model: only fundamentals, no rules about angles. Three things push
+// How the helicopters fly: only fundamentals, no rules about angles. Three things push
 // the helicopter, the same way at every angle and speed:
 //   gravity: always straight down
 //   the rotor: along the helicopter's up axis, as hard as W and S say
 //   the air: slips past the nose, pushes hard on the side and the belly
+// Gannet has a fourth for a moment: its propeller, along the nose (`shove`, see skills.js).
 // Speed in a dive, momentum in a bank, the climb from a pull-up and the top speed all come out of
 // those three. If something feels wrong, change one of the numbers in PHYSICS. Do not add an
-// "if the nose is this low" rule: that is what heli-flight.js grew into.
+// "if the nose is this low" rule: the first model (deleted, in git before 2026-12-25) grew into that.
+// One exception, asked for by Adar: S may only ever push toward the floor, see `down` below.
 // How it lands, its size and its solid points are shared with heli-flight.js.
 import * as THREE from 'three';
-import { HeliFlightModel, HELI_TYPES } from './heli-flight.js';
+import { HeliBody } from './heli-flight.js';
 
 const DEG = Math.PI / 180;
 const STEP = 1 / 120; // s: longer frames are cut into pieces, so it flies the same at any frame rate
 
 // Numbers of the attack helicopter (Hornbill).
 export const PHYSICS = {
-  gravity: 26, // m/s2. Heavier than real (9.8), and the rotor is that much stronger too: everything picks up speed faster
-  power: 4.8, // the rotor's push with W held, in g. In the middle it is 1 (holds the weight), with S it is 0
+  gravity: 36, // m/s2. Heavier than real (9.8), and the rotor is that much stronger too: everything picks up speed faster
+  power: 3.1, // the rotor's push with W held, in g. In the middle it is 1 (holds the weight)
+  sink: 1.1, // with S held the rotor lets go and pushes down this hard, in g, so S ends a climb as quickly as W ends a fall. Only toward the floor: none on its side or upside down
+  sinkMax: 40, // m/s: the push down fades as the helicopter already sinks, and is gone at this speed. Gravity goes on alone
   swing: 1.75, // the rotor pushes this many times harder along the ground than up. An arcade number, the same at every angle
   washout: 260, // m/s: the faster air already runs through the rotor, the less it pushes. At this speed nothing is left
   spool: 11, // how fast the push follows W and S (1/s)
   airNose: 0.0013, // air drag along the nose (1/m). Lower means faster dives, and a higher top speed
-  airSide: 0.0075, // on the side: how soon a sideways slide turns into flying where the nose points
-  airBelly: 0.0145, // on the belly and the top: bends the path when you pull up or push down at speed, and limits the climb
+  airSide: 0.005, // on the side: how soon a sideways slide turns into flying where the nose points
+  airBelly: 0.006, // on the belly and the top: bends the path when you pull up or push down at speed, and limits the climb
   tail: 0.2, // the tail fin turns the nose into the wind (1/s at 100 m/s of side wind)
   pitchRate: 62, // deg/s with the stick held all the way
   rollRate: 85,
@@ -31,13 +35,28 @@ export const PHYSICS = {
   rollWeight: 2.9,
   yawWeight: 3,
   mouse: 1800, // how fast the mouse must move (counts a second) for a turn well on its way to full (76%). Slow movements stay slow
-  landSink: 16.5, // m/s: coming down onto the wheels faster than this is a crash. S held from about 5 m still lands
+  gunDrift: 0.5, // how much of a slide or a climb the gun's rounds take along: 1 all of it, 0 they go exactly where the nose points
+  landSink: 25.5, // m/s: coming down onto the wheels faster than this costs health. S held from about 5 m still lands
 };
 
 // The scout (Wren) is lighter: a stronger rotor for its weight, and it turns quicker.
 export const PHYSICS_TYPES = {
   heli: PHYSICS,
-  scout: { ...PHYSICS, power: 5.4, spool: 13, pitchRate: 72, rollRate: 105, yawRate: 95, pitchWeight: 4.5, rollWeight: 3.4, yawWeight: 3.5 },
+  scout: { ...PHYSICS, power: 3.5, sink: 1.5, spool: 13, pitchRate: 72, rollRate: 105, yawRate: 95, pitchWeight: 4.5, rollWeight: 3.4, yawWeight: 3.5 },
+};
+
+// Helicopters that fly differently from the rest of their kind, by their name in roster.js.
+export const PHYSICS_CRAFTS = {
+  // Hollow: little weight for its rotor, so it is quick in every direction, and the wind blows through
+  // its open tail, so it can fly one way and keep its nose on something else.
+  stilt: {
+    ...PHYSICS_TYPES.scout,
+    power: 4.6, sink: 2.2, sinkMax: 50, spool: 20,
+    swing: 2.1, washout: 300, airNose: 0.0007, // these three make the top speed
+    airSide: 0.0025, tail: 0.03, // the open frame
+    pitchRate: 90, rollRate: 155, yawRate: 140, pitchWeight: 7, rollWeight: 7, yawWeight: 7,
+    landSink: 31, // S pushes it down harder, so this keeps the usual landing from about 5 m
+  },
 };
 
 const X = new THREE.Vector3(1, 0, 0);
@@ -47,13 +66,17 @@ const _q = new THREE.Quaternion();
 const _acc = new THREE.Vector3();
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-export class HeliPhysicsModel extends HeliFlightModel {
-  setType(type) {
-    super.setType(type);
-    this.physics = PHYSICS_TYPES[this.type]; // the object itself, so the ?tune sliders reach it
-    // The rest of the landing limits and the ceiling stay those of the first model.
-    const { hoverThrust, ceiling, landSlide, landTilt, restPitch } = HELI_TYPES[this.type].tuning;
-    this.tuning = { hoverThrust, ceiling, landSlide, landTilt, restPitch, landSink: this.physics.landSink };
+export class HeliPhysicsModel extends HeliBody {
+  // id: its name in roster.js, for those with numbers of their own.
+  setType(type, look, id) {
+    super.setType(type, look);
+    this.own = Object.hasOwn(PHYSICS_CRAFTS, id ?? '') ? PHYSICS_CRAFTS[id] : null;
+    Object.defineProperty(this.tuning, 'landSink', { get: () => this.physics.landSink });
+  }
+
+  // The object itself, so the ?tune sliders reach it.
+  get physics() {
+    return this.own ?? PHYSICS_TYPES[this.type];
   }
 
   update(dt, input) {
@@ -74,9 +97,11 @@ export class HeliPhysicsModel extends HeliFlightModel {
     const av = this.angVel;
 
     // Turning. The stick asks for a turn rate and the helicopter's weight makes it get there slowly.
-    av.x += (input.pitch * P.pitchRate * DEG - av.x) * (1 - Math.exp(-dt * P.pitchWeight));
-    av.y += (input.yaw * P.yawRate * DEG - av.y) * (1 - Math.exp(-dt * P.yawWeight));
-    av.z += (input.roll * P.rollRate * DEG - av.z) * (1 - Math.exp(-dt * P.rollWeight));
+    // After a knock (impact.js) it keeps spinning for a moment before the stick gets it back.
+    const hold = dt * (1 - 0.8 * this.daze);
+    av.x += (input.pitch * P.pitchRate * DEG - av.x) * (1 - Math.exp(-hold * P.pitchWeight));
+    av.y += (input.yaw * P.yawRate * DEG - av.y) * (1 - Math.exp(-hold * P.yawWeight));
+    av.z += (input.roll * P.rollRate * DEG - av.z) * (1 - Math.exp(-hold * P.rollWeight));
     // Wind from the side on the tail fin: the nose swings into it.
     const wind = (P.tail * v.dot(this.right)) / 100;
     // The pilot's hand helps the feet: a yaw with the nose down also takes the rotor's push round.
@@ -90,18 +115,28 @@ export class HeliPhysicsModel extends HeliFlightModel {
 
     // The rotor. It loses push as air already runs through it, and gains some when it falls into
     // the air. That one line limits the climb, the top speed and a slide in a bank.
-    const target = c >= 0 ? 1 + c * (P.power - 1) : 1 + c;
+    const target = c >= 0 ? 1 + c * (P.power - 1) : 1 + c * (1 + P.sink);
     this.thrust += (target - this.thrust) * (1 - Math.exp(-dt * P.spool));
     const thin = 1 - 0.6 * clamp((this.position.y - this.tuning.ceiling) / 250, 0, 1);
     const through = v.dot(this.up);
-    const push = this.thrust * P.gravity * thin * clamp(1 - through / P.washout, 0, 2);
+    const push = Math.max(this.thrust, 0) * P.gravity * thin * clamp(1 - through / P.washout, 0, 2);
     const acc = _acc.set(this.up.x * push * P.swing, this.up.y * push, this.up.z * push * P.swing);
 
-    // The air, on each side of the body.
+    // S pushes straight down, at full strength when level and not at all from the side to upside
+    // down. Pushing along the rotor's axis instead would lift it when upside down.
+    const down = Math.max(-this.thrust, 0) * P.gravity * thin * Math.max(this.up.y, 0);
+    acc.y -= down * clamp(1 + v.y / P.sinkMax, 0, 1);
+
+    acc.addScaledVector(this.fwd, this.shove);
+
+    // The air, on each side of the body. Side and belly do not add up: sliding fast sideways must
+    // not slow the fall.
+    const ahead = v.dot(this.fwd);
+    const slide = v.dot(this.right);
     const speed = v.length();
-    acc.addScaledVector(this.fwd, -P.airNose * speed * v.dot(this.fwd));
-    acc.addScaledVector(this.right, -P.airSide * speed * v.dot(this.right));
-    acc.addScaledVector(this.up, -P.airBelly * speed * through);
+    acc.addScaledVector(this.fwd, -P.airNose * speed * ahead);
+    acc.addScaledVector(this.right, -P.airSide * Math.hypot(ahead, slide) * slide);
+    acc.addScaledVector(this.up, -P.airBelly * Math.hypot(ahead, through) * through);
 
     // What the crew feels: everything but gravity, along the helicopter's up axis.
     this.g += (acc.dot(this.up) / P.gravity - this.g) * (1 - Math.exp(-dt * 6));

@@ -1,18 +1,29 @@
 // Input: key bindings, mouse handling and the control presets.
 import { knownPaint, knownSkin } from './skins.js';
+import { knownCrafts, ROSTER, SECTIONS } from './roster.js';
 import { DualSenseHID } from './dualsense.js';
 
 export const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
 
 // v2: BF6 layout (Shift afterburner, C camera). Older saves are ignored so nobody keeps clashing keys.
-const STORAGE_KEY = 'jet-trainer.controls.v2';
+export const STORAGE_KEY = 'jet-trainer.controls.v2';
+
+// The shortest time between two pictures, in ms. ?fps=30 in the address wins over the menu's
+// setting and is not saved: tests use it to keep the computer cool, ?fps=0 measures without a limit.
+const askedFps = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('fps');
+export function pictureGap(config) {
+  const fps = askedFps === null ? config.fps : Number(askedFps);
+  return fps > 0 ? 1000 / fps : 0;
+}
 
 export const ACTIONS = [
   ['fire', 'Fire'],
   ['weapon1', 'Machine gun'],
-  ['weapon2', 'Rockets (attack jet: bombs)'],
+  ['weapon2', 'Rockets, missiles or bombs'],
   ['nextWeapon', 'Switch weapon'],
   ['afterburner', 'Afterburner'],
+  ['skill', 'Skill (Gannet: dash)'],
+  ['flares', 'Flares'],
   ['throttleUp', 'Throttle up'],
   ['throttleDown', 'Throttle down (air brake)'],
   ['pitchUp', 'Pitch up'],
@@ -35,6 +46,8 @@ const SHARED_KEYS = {
   weapon1: ['Digit1', null],
   weapon2: ['Digit2', null],
   nextWeapon: ['KeyF', null],
+  skill: ['KeyX', null],
+  flares: ['KeyR', null],
   afterburner: ['ShiftLeft', null],
   throttleUp: ['KeyW', null],
   throttleDown: ['KeyS', null],
@@ -142,8 +155,10 @@ const copyProfile = (c) => JSON.parse(JSON.stringify(Object.fromEntries(PROFILE.
 
 // What the shared actions do in a helicopter. It has no afterburner.
 const HELI_ACTIONS = { weapon1: 'Rockets', weapon2: 'Gun', throttleUp: 'Climb', throttleDown: 'Sink' };
+// The pilot of an attack helicopter only has rockets: the gun is the gunner's.
+const NO_USE = { heli: ['afterburner', 'weapon1', 'weapon2', 'nextWeapon'], scout: ['afterburner'] };
 export const actionsFor = (type) => (isHeliType(type)
-  ? ACTIONS.filter(([a]) => a !== 'afterburner').map(([a, label]) => [a, HELI_ACTIONS[a] || label]) : ACTIONS);
+  ? ACTIONS.filter(([a]) => !NO_USE[type].includes(a)).map(([a, label]) => [a, HELI_ACTIONS[a] || label]) : ACTIONS.filter(([a]) => a !== 'skill')); // no jet has a skill yet
 
 const KEY_NAMES = {
   Space: 'Space',
@@ -174,10 +189,12 @@ const KEY_NAMES = {
 // Defaults follow EA's BF6 controller layout for jets.
 export const PAD_DEFAULTS = {
   fire: 'Pad7', // R2
-  nextWeapon: 'Pad3', // Triangle switches weapon (attack jet)
+  nextWeapon: 'Pad3', // Triangle switches weapon
   weapon1: 'Pad14', // D-pad left: machine gun
   weapon2: 'Pad15', // D-pad right: bombs
   afterburner: 'Pad10', // L3
+  skill: 'Pad5', // R1
+  flares: 'Pad4', // L1
   throttleUp: 'Axis1-', // left stick up
   throttleDown: 'Axis1+', // left stick down
   pitchUp: 'Axis3+', // right stick down pulls the nose up, like BF6
@@ -232,12 +249,23 @@ function addSpaceFire(keys) {
   if (!used && !keys.fire[1]) keys.fire[1] = 'Space';
 }
 
+// Settings saved before there were skills or flares: where the player already uses that key or button, it stays theirs.
+function yieldNew(keys, saved) {
+  if (!saved) return;
+  for (const added of ['skill', 'flares']) {
+    if (added in saved) continue;
+    const taken = Object.entries(keys).some(([action, k]) => action !== added && [k].flat().includes([keys[added]].flat()[0]));
+    if (taken) keys[added] = Array.isArray(keys[added]) ? [null, null] : null;
+  }
+}
+
 function padBindings(saved) {
   const pad = {};
   for (const [action] of ACTIONS) {
     const v = saved && typeof saved === 'object' ? saved[action] : undefined;
     pad[action] = v === undefined ? PAD_DEFAULTS[action] || null : (typeof v === 'string' ? v : null);
   }
+  yieldNew(pad, saved);
   return pad;
 }
 
@@ -259,18 +287,20 @@ function presetConfig(id, base = {}) {
     sensX: base.sensX ?? 1,
     sensAim: base.sensAim ?? 1,
     sound: base.sound ?? true,
+    volume: base.volume >= 0 && base.volume <= 1 ? base.volume : 1, // the slider at the top of the menu
     showStats: base.showStats ?? false,
     jetType: ['attack', 'heli', 'scout'].includes(base.jetType) ? base.jetType : 'fighter',
     profiles: base.profiles && typeof base.profiles === 'object' ? base.profiles : {},
     skin: knownSkin(base.skin), // paint of the stealth jet
     attackSkin: knownPaint(base.attackSkin), // paint of the attack jet
-    heliModel: base.heliModel === 'old' ? 'old' : 'new', // which helicopter flight model, M switches
     heliSkin: knownPaint(base.heliSkin), // and of the two helicopters
     scoutSkin: knownPaint(base.scoutSkin),
-    map: base.map === 'parkour' ? 'gorge' : ['gorge', 'lane'].includes(base.map) ? base.map : 'island', // the gorge replaced the old parkour
+    crafts: knownCrafts(base.crafts), // which aircraft of each kind, see roster.js
+    map: base.map === 'parkour' ? 'gorge' : ['gorge', 'lane', 'canyon', 'duel'].includes(base.map) ? base.map : 'island', // the gorge replaced the old parkour
     spaceFire: true, // saved settings from before Space could fire get it once on load
     quality: base.quality === 'performance' || base.quality === 'high' ? base.quality : DEFAULT_QUALITY,
     qualityChosen: base.qualityChosen ?? false, // true once the player picks a mode themselves
+    fps: [30, 60].includes(base.fps) ? base.fps : 0, // most pictures a second while flying, 0 is no limit
     units: base.units === 'few' ? 'few' : 'many', // how many tanks, guns and soldiers hold the places
     enemies: ['easy', 'medium', 'hard'].includes(base.enemies) ? base.enemies : 'medium', // how good the enemy jets are
     keys,
@@ -279,6 +309,7 @@ function presetConfig(id, base = {}) {
     padSensRoll: base.padSensRoll ?? 1,
     padSensYaw: base.padSensYaw ?? 1,
     padDeadzone: base.padDeadzone ?? 0.1,
+    sensGunner: base.sensGunner ?? 1, // the mouse in the gunner's seat
     padInvertY: base.padInvertY ?? false,
     padToggle: base.padToggle ?? true,
     rumble: base.rumble ?? true,
@@ -297,6 +328,7 @@ function loadConfig() {
       for (const [action] of ACTIONS) {
         if (Array.isArray(saved.keys[action])) cfg.keys[action] = [saved.keys[action][0] ?? null, saved.keys[action][1] ?? null];
       }
+      yieldNew(cfg.keys, saved.keys);
       if (!saved.spaceFire) addSpaceFire(cfg.keys);
       // Saved keys win, also when the preset itself has changed since. Then they count as edited.
       cfg.custom = !!saved.custom || JSON.stringify(cfg.keys) !== usual;
@@ -329,7 +361,8 @@ const isController = (p) => p.mapping === 'standard' || (p.axes.length >= 4 && p
 const BLOCK_DEFAULT = new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'AltLeft', 'AltRight']);
 
 export class Controls {
-  constructor() {
+  // flying: false in the hangar, which must not take the DualSense away from a game in another tab.
+  constructor({ flying = true } = {}) {
     this.config = loadConfig();
     this.down = new Set();
     this.pressed = new Set();
@@ -364,7 +397,7 @@ export class Controls {
     });
     // Direct DualSense link (WebHID) for rumble, adaptive triggers and the light bar.
     this.hid = new DualSenseHID();
-    this.hid.reconnect();
+    if (flying) this.hid.reconnect();
     // Leave the triggers free when the page goes away.
     addEventListener('pagehide', () => this.hid.reset());
     const onButton = (e, isDown) => {
@@ -661,7 +694,8 @@ export class Controls {
 
   // Returns stick commands in [-1, 1]. Mouse in "stick" mode works like BF:
   // mouse speed sets rotation speed, a still mouse means no rotation.
-  sample(dt) {
+  // realDt: the time that really passed. In slow motion dt is shorter, but the hand is as fast as ever.
+  sample(dt, realDt = dt) {
     const c = this.config;
     const axis = (pos, neg) => (this.held(pos) ? 1 : 0) - (this.held(neg) ? 1 : 0);
     const keyAxis = (pos, neg) => (this.keyHeld(pos) ? 1 : 0) - (this.keyHeld(neg) ? 1 : 0);
@@ -716,7 +750,7 @@ export class Controls {
     };
 
     if (c.mouse === 'stick' && !freeLook) {
-      const step = Math.max(dt, 1 / 500);
+      const step = Math.max(realDt, 1 / 500);
       // The usual mouse reaches full at about 900 counts a second and stops there. With a swipe set,
       // it bends toward full slowly instead, so slow and fast movements stay different.
       const part = (counts, sens) => (this.mouseSwipe
@@ -752,10 +786,24 @@ export class Controls {
       const fits = saved?.keys && PRESETS[saved.preset]?.kind === to;
       const fresh = presetConfig(fits ? saved.preset : '', { ...(fits ? saved : {}), jetType: type });
       if (fits) Object.assign(fresh, { custom: !!saved.custom, mouseX: saved.mouseX, keys: { ...fresh.keys, ...saved.keys } });
+      if (fits) yieldNew(fresh.keys, saved.keys);
       Object.assign(c, copyProfile(fresh));
       this.reset();
     }
     this.save();
+  }
+
+  // The hangar picks an aircraft, and its paint if it has several.
+  pick(id, paint) {
+    const { type, paints } = ROSTER[id];
+    this.config.crafts[type] = id;
+    if (paints) this.config[SECTIONS[type].paint] = paint;
+    this.setAircraft(type);
+  }
+
+  // Take over what another tab saved.
+  reload() {
+    this.config = loadConfig();
   }
 
   bind(action, slot, code) {

@@ -9,6 +9,7 @@ import { Gate, addTunnel } from './gorge-dam.js';
 import { DAM_Z, TUNNEL, room, section, underground } from './gorge-tunnel.js';
 import { HEAPS, ROOF, pileTop, roofAt } from './gorge-heaps.js';
 import { Run } from './run.js';
+import { touchLand, touchBox, nearLand, slopeOf } from './impact.js';
 
 const GORGE_LOOK = { ...DEFAULT_LOOK, sun: 3.4, ambient: 0.75, haze: '#c9d3d6', zenith: '#3b6896', hazeDensity: 0.00013, hazeFalloff: 0.0009 };
 
@@ -454,7 +455,7 @@ function addTrees(scene, groundHeight, shade) {
           const up = (p.y - t.y) / t.h;
           if (up < 0 || p.y - radius > t.y + t.h) continue;
           const wide = up < 0.17 ? 0.4 : 0.14 * t.r * Math.max(0, 1 - up);
-          if (Math.hypot(p.x - t.x, p.z - t.z) < wide + radius) return true;
+          if (Math.hypot(p.x - t.x, p.z - t.z) < wide + radius) return { x: t.x, z: t.z, wide };
         }
       }
     }
@@ -749,6 +750,7 @@ export function createGorgeWorld(scene, renderer) {
   }
   const _p = new THREE.Vector3();
   const _d = new THREE.Vector3();
+  const _q = new THREE.Quaternion();
 
   // Is a ball touching a bridge, the dam or the tunnel's walls?
   function boxHit(p, radius) {
@@ -766,6 +768,47 @@ export function createGorgeWorld(scene, renderer) {
     return false;
   }
   const insideBuilding = (p, radius) => boxHit(p, radius) || trees.hits(p, radius);
+
+  // The same ball against everything solid, with the way out of it. For impact.js.
+  const _side = { n: new THREE.Vector3(), depth: 0 };
+  const _c = new THREE.Vector3();
+  const roomAt = (x, y, z) => room(_c.set(x, y, z));
+  function touch(p, r, hit, near) {
+    const land = touchLand(p, r, hit, (x, z) => groundHeight(x, z, p.y));
+    if (!near) return land;
+    _side.depth = land ? hit.depth : 0;
+    let found = false;
+    if (underground(p.x, p.y, p.z) && p.z < DAM_Z - 1 && r - room(p) > _side.depth) {
+      found = true;
+      _side.depth = r - room(p);
+      slopeOf(roomAt, p, _side.n, 0.3);
+    }
+    for (let i = Math.floor((p.z - r) / SLICE); i <= Math.floor((p.z + r) / SLICE); i++) {
+      for (const s of slices.get(i) || []) {
+        if (p.x < s.min.x - r || p.x > s.max.x + r || p.y < s.min.y - r || p.y > s.max.y + r) continue;
+        _p.copy(p).sub(s.center).applyQuaternion(s.inv);
+        if (!touchBox(_p.x, _p.y, _p.z, s.half.x, s.half.y, s.half.z, r, _side)) continue;
+        _side.n.applyQuaternion(_q.copy(s.inv).invert());
+        found = true;
+      }
+    }
+    // Trees only count for the middle of the aircraft, their branches are soft.
+    const t = r > 1 && trees.hits(p, r);
+    if (t) {
+      const far = Math.max(0.01, Math.hypot(p.x - t.x, p.z - t.z));
+      if (t.wide + r - far > _side.depth) {
+        found = true;
+        _side.depth = t.wide + r - far;
+        _side.n.set((p.x - t.x) / far, 0, (p.z - t.z) / far);
+      }
+    }
+    if (found) {
+      hit.n.copy(_side.n);
+      hit.depth = _side.depth;
+      hit.water = false;
+    }
+    return land || found;
+  }
 
   // Bullets: where p0 to p1 first hits a bridge, or null.
   function buildingHit(p0, p1, out) {
@@ -849,8 +892,6 @@ export function createGorgeWorld(scene, renderer) {
         p.y = y + (p.y - y) * k;
       }
     },
-    // Did a part of the jet touch rock, a bridge or a tunnel wall? Branches do not count.
-    wallHit: (p, radius) => p.y < Math.max(groundHeight(p.x, p.z, p.y), 0) || boxHit(p, radius),
     spawn: START,
     groundHeight,
     slopeAt: (x, z) => Math.hypot(groundHeight(x + 15, z) - groundHeight(x - 15, z), groundHeight(x, z + 15) - groundHeight(x, z - 15)) / 30,
@@ -858,6 +899,8 @@ export function createGorgeWorld(scene, renderer) {
     sites: [],
     rooftops: [],
     insideBuilding,
+    touch,
+    nearSolid: (p, reach) => nearLand(p, reach, (x, z) => groundHeight(x, z, p.y)) || insideBuilding(p, reach) || (underground(p.x, p.y, p.z) && room(p) < reach),
     buildingHit,
     sun,
     look,

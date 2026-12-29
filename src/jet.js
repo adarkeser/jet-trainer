@@ -5,9 +5,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { body } from './airframes.js';
 import { fighterBurner, updateBurner } from './afterburner.js';
 import { dorsalMap, stabilatorMap, surfaceMap } from './livery.js';
-import { paintWith } from './stealth.js';
-import { craftMaterials, paintCraft, sortedParts } from './craft.js';
+import { loadStealth, paintWith } from './stealth.js';
+import { craftMaterials, loadCraft, paintCraft, sortedParts } from './craft.js';
 import { Trail, WingVapor } from './vapor.js';
+import { STRIKE, buildStrike, loadStrike } from './strike.js';
+import { FLEET, buildFleet, loadFleet } from './fleet.js';
 
 export const COCKPIT_LAYER = 1; // pilot, seat, canopy: chase view only
 export const COCKPIT_VIEW_LAYER = 2; // panel, HUD glass, frame: cockpit view only
@@ -449,7 +451,7 @@ function roundNozzle(engine) {
   part(engine, new THREE.CircleGeometry(0.98, 32), liner, 0, 0, 0.41);
 }
 
-function roundBurner(engine) {
+export function roundBurner(engine) {
   const outerGeo = new THREE.CylinderGeometry(0.245, 0.42, 4.2, 32, 1, true).rotateX(Math.PI / 2).translate(0, 0, 2.1);
   const innerGeo = new THREE.CylinderGeometry(0.16, 0.26, 2.6, 32, 1, true).rotateX(Math.PI / 2).translate(0, 0, 1.3);
   const glowGeo = new THREE.CircleGeometry(0.46, 20);
@@ -623,7 +625,7 @@ function joined({ meshes }) {
   }));
 }
 
-function tips(span, y, z) {
+export function tips(span, y, z) {
   return [-span, span].map(x => new THREE.Vector3(x, y, z));
 }
 
@@ -788,6 +790,51 @@ function buildRook({ parts, map }) {
   return { group: g, attack: true, craft: 'rook', sides, engines, strobe, mist, paint, bombY: -0.8, tips: tips(7.95, 0.03, 1.2) };
 }
 
+// The very first jets (src/old). Nothing on them moves.
+async function firstModel(attack) {
+  const { firstJet } = await import('./old/first-jets.js');
+  const g = firstJet(attack);
+  const engines = [-0.72, 0.72].map((x) => {
+    const engine = new THREE.Group();
+    engine.position.set(x, -0.02, 9.1);
+    engine.scale.set(0.55, 0.55, 0.8);
+    g.add(engine);
+    return roundBurner(engine);
+  });
+  // The body would hide the view from the cockpit.
+  g.children[0].layers.set(COCKPIT_LAYER);
+  const strobe = part(g, new THREE.SphereGeometry(0.07, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 0, -0.75, 4);
+  const mist = new WingVapor('fighter');
+  mist.mesh.layers.set(COCKPIT_LAYER);
+  g.add(mist.group);
+  return { group: g, attack: true, sides: [], engines, strobe, mist, tips: tips(6.8, -0.18, 4.6) };
+}
+
+// The model of one jet of the roster (roster.js), or null when its files cannot be loaded.
+export async function loadJet(id) {
+  let model = null;
+  if (id === 'stealth') {
+    const parts = await loadStealth();
+    model = parts && buildStealth(parts);
+  } else if (id === 'rook') {
+    const parts = await loadCraft('rook');
+    model = parts && buildRook(parts);
+  } else if (Object.hasOwn(STRIKE, id)) {
+    const parts = await loadStrike(id);
+    model = parts && buildStrike(parts);
+  } else if (Object.hasOwn(FLEET, id)) {
+    const parts = await loadFleet(id);
+    model = parts && buildFleet(parts);
+  } else if (id === 'fighter1' || id === 'attack1') model = await firstModel(id === 'attack1');
+  else model = buildModel(id === 'attack2');
+  if (model) model.id = id;
+  return model;
+}
+// The one built in code, for when files do not arrive.
+export function plainJet(type) {
+  return Object.assign(buildModel(type === 'attack'), { id: type === 'attack' ? 'attack2' : 'fighter2' });
+}
+
 // Cockpit seen from the pilot's seat: a dark panel under the HUD with a button block and a
 // small green screen, the HUD glass on two posts, and the canopy sills.
 function buttonPanelTexture() {
@@ -914,19 +961,23 @@ function buildCockpit() {
   return { group: g, glass, display: { canvas: screen, texture: screenTex } };
 }
 
+// Put a paint on a jet's model, if it has more than one.
+export function paintJet({ paint, craft }, name) {
+  if (!paint) return;
+  if (craft) paintCraft(paint, craft, name);
+  else paintWith(paint, name);
+}
+
 const _p = new THREE.Vector3();
 
 export class Jet {
-  // stealth: the parts from stealth.js, rook: the parts from craft.js. Without them the older
-  // models built in code are used.
-  constructor(scene, stealth = null, rook = null) {
+  // stock: the fighter the enemy jets are copies of, see loadJet. We start in it.
+  constructor(scene, stock = plainJet('fighter')) {
     this.group = new THREE.Group();
-    this.models = { fighter: stealth ? buildStealth(stealth) : buildModel(false), attack: rook ? buildRook(rook) : buildModel(true) };
-    this.models.fighter.tips ??= tips(FIGHTER_TIP, -0.07, 2.52);
-    this.models.attack.tips ??= tips(6.8, -0.18, 6.73);
-    this.group.add(this.models.fighter.group, this.models.attack.group);
+    this.stock = stock;
+    stock.tips ??= tips(FIGHTER_TIP, -0.07, 2.52);
     this.bombsOnWings = [];
-    this.setType('fighter');
+    this.setModel('fighter', stock);
     this.flame = 0.4;
     this.trails = [new Trail(scene), new Trail(scene)];
     scene.add(this.group);
@@ -937,12 +988,22 @@ export class Jet {
     this.display = cockpit.display;
   }
 
+  // Fly this model. type: fighter or attack.
+  setModel(type, model) {
+    model.tips ??= type === 'attack' ? tips(6.8, -0.18, 6.73) : tips(FIGHTER_TIP, -0.07, 2.52);
+    this.model?.group.removeFromParent();
+    this.type = type;
+    this.model = model;
+    this.group.add(model.group);
+    for (const b of this.bombsOnWings) b.position.y = model.bombY ?? -0.62;
+    this.setBombCount(this.bombsOnWings.length);
+  }
+
   // The attack jet carries up to four bombs under the wings, outer pylons first.
   mountBombs(geometry, material) {
-    const spots = [[-3.7, -0.62, 1.1], [3.7, -0.62, 1.1], [-2.4, -0.62, 0.7], [2.4, -0.62, 0.7]];
-    for (const [x, y, z] of spots) {
+    for (const [x, z] of [[-3.7, 1.1], [3.7, 1.1], [-2.4, 0.7], [2.4, 0.7]]) {
       const b = new THREE.Mesh(geometry, material);
-      b.position.set(x, this.models.attack.bombY ?? y, z);
+      b.position.set(x, this.model.bombY ?? -0.62, z);
       b.castShadow = true;
       b.visible = false;
       this.group.add(b);
@@ -950,31 +1011,15 @@ export class Jet {
     }
   }
 
-  setType(type) {
-    const attack = type === 'attack';
-    this.type = type;
-    this.models.fighter.group.visible = !attack;
-    this.models.attack.group.visible = attack;
-    this.model = attack ? this.models.attack : this.models.fighter;
-    this.setBombCount(attack ? this.bombsOnWings.length : 0);
-  }
-
   // Show as many bombs on the wings as are left (they drop alternating sides).
   setBombCount(n) {
-    const count = this.type === 'attack' ? n : 0;
+    const count = this.type === 'attack' && !this.model.stores ? n : 0; // the strike jets carry their own
     this.bombsOnWings.forEach((b, i) => (b.visible = i < count));
   }
 
-  // The paint of our own stealth jet.
+  // Our own paint. The jets with one paint only keep it.
   setSkin(name) {
-    const { paint } = this.models.fighter;
-    if (paint) paintWith(paint, name);
-  }
-
-  // The paint of our own attack jet.
-  setAttackSkin(name) {
-    const { paint, craft } = this.models.attack;
-    if (paint) paintCraft(paint, craft, name);
+    paintJet(this.model, name);
   }
 
   // HUD glass outline in world space, for clipping the HUD in cockpit view.
@@ -1132,7 +1177,7 @@ function stillParts(model, color) {
 const ENEMY_TINT = '#d8bd95';
 export class EnemyJet {
   constructor(scene, jet, color = ENEMY_TINT) {
-    const source = jet.models.fighter;
+    const source = jet.stock;
     const { list, paint } = stillParts(source, color);
     this.group = new THREE.Group();
     for (const { geometry, material, matrix } of list) {
@@ -1173,44 +1218,3 @@ export class EnemyJet {
   }
 }
 for (const k of ['sync', 'reset', 'hide']) EnemyJet.prototype[k] = Jet.prototype[k];
-
-export class Explosion {
-  constructor(scene) {
-    this.group = new THREE.Group();
-    this.fire = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 20, 14),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb35c').multiplyScalar(3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    this.smoke = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 16, 12),
-      new THREE.MeshLambertMaterial({ color: '#4a4642', transparent: true, depthWrite: false }),
-    );
-    this.group.add(this.smoke, this.fire);
-    this.group.visible = false;
-    this.t = 0;
-    scene.add(this.group);
-  }
-
-  start(pos, size = 1) {
-    this.group.position.copy(pos);
-    this.group.scale.setScalar(size);
-    this.t = 0;
-    this.group.visible = true;
-    this.update(0);
-  }
-
-  stop() {
-    this.group.visible = false;
-  }
-
-  update(dt) {
-    if (!this.group.visible) return;
-    this.t += dt;
-    const t = this.t;
-    this.fire.scale.setScalar(4 + Math.min(t, 0.9) * 50);
-    this.fire.material.opacity = Math.max(0, 1 - t / 0.9);
-    this.smoke.scale.setScalar(3 + Math.min(t, 3) * 14);
-    this.smoke.position.y = t * 6;
-    this.smoke.material.opacity = 0.75 * Math.max(0, 1 - t / 5);
-  }
-}

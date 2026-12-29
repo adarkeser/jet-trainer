@@ -2,7 +2,8 @@
 // The rules are in match.js and know nothing about this file.
 import * as THREE from 'three';
 import { Match, RULES } from './match.js';
-import { EnemyJet, Explosion } from './jet.js';
+import { EnemyJet } from './jet.js';
+import { Explosion } from './explosion.js';
 import { bombGeometry, bombMaterial } from './bombs.js';
 import { Targets, KIND_PARTS, PARTS, partGeometries, frame } from './targets.js';
 import { dressTanks } from './tanks.js';
@@ -30,7 +31,6 @@ export class Lane {
   list = []; // what we can shoot at
   marks = []; // what the HUD and radar show: the same, and our own side
   hitTest = Targets.prototype.hitTest;
-  collides = Targets.prototype.collides;
   shown = new Map(); // unit id to how it is drawn
   wait = 0; // s until we may fly again
 
@@ -156,7 +156,8 @@ export class Lane {
   }
 
   blast(pos, size) {
-    this.blasts[this.nextBlast++ % this.blasts.length].start(pos, size);
+    const ground = Math.max(this.world.groundHeight(pos.x, pos.z), 0);
+    this.blasts[this.nextBlast++ % this.blasts.length].start(pos, size, pos.y - ground < 8 ? ground : null);
   }
 
   // Put everything where the match has it. part: how far we are into the next step of the rules.

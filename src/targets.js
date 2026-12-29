@@ -1,7 +1,7 @@
 // Targets: drones that fly circles and weaves, and garrisons of tanks, AA guns, field guns and
 // soldiers at every place on the island. Everything respawns a few seconds after being destroyed.
 import * as THREE from 'three';
-import { Explosion } from './jet.js';
+import { Explosion } from './explosion.js';
 import { WORLD, coloredMerge } from './world.js';
 import { pointInSite, siteDistance } from './places.js';
 import { TANKS, dressTanks } from './tanks.js';
@@ -205,7 +205,7 @@ export class Targets {
     const batches = Object.values(this.batches);
     for (const b of batches) b.count = 0;
     for (const t of this.list) {
-      if (!t.mesh.visible || t.kind === 'jet') continue;
+      if (!t.mesh.visible || !t.mesh.userData.parts) continue; // jets and helicopters draw themselves
       t.mesh.updateMatrixWorld(true);
       for (const [name, node] of t.mesh.userData.parts) {
         const b = this.batches[name];
@@ -227,7 +227,7 @@ export class Targets {
   // Replace every ground unit with the garrisons for 'many' or 'few'. Aircraft stay as they are.
   setUnits(level) {
     const garrison = GARRISON[level] || GARRISON.many;
-    this.list = this.list.filter((t) => t.kind === 'air' || t.kind === 'jet');
+    this.list = this.list.filter((t) => t.kind === 'air' || t.kind === 'jet' || t.kind === 'heli');
     // Vehicles first, so the soldiers can group around them.
     const sites = (this.world.sites || []).map((x) => [x, garrison[x.kind] || {}]).concat([[null, garrison.open]]);
     for (const kind of ['tank', 'aa', 'cannon', 'soldier']) {
@@ -390,7 +390,7 @@ export class Targets {
   update(dt, player) {
     for (const ex of this.explosions) ex.update(dt);
     for (const t of this.list) {
-      if (t.kind === 'jet') continue; // bandits.js flies these
+      if (t.kind === 'jet' || t.kind === 'heli') continue; // bandits.js and enemy-helis.js fly these
       if (!t.alive) {
         t.timer -= dt;
         if (t.timer <= 0) this.spawn(t);
@@ -436,6 +436,12 @@ export class Targets {
     return null;
   }
 
+  // The ground right under p, or null when p is up in the air.
+  floor(p) {
+    const ground = Math.max(this.groundHeight(p.x, p.z), 0);
+    return p.y - ground < 8 ? ground : null;
+  }
+
   // Returns true when this hit destroys the target.
   damage(t, amount) {
     t.health -= amount;
@@ -443,12 +449,8 @@ export class Targets {
     t.alive = false;
     t.mesh.visible = false;
     t.timer = t.respawn;
-    this.explosions[this.nextExplosion++ % this.explosions.length].start(t.pos, t.kind === 'soldier' ? 0.12 : 1);
+    this.explosions[this.nextExplosion++ % this.explosions.length].start(t.pos, t.kind === 'soldier' ? 0.12 : 1, this.floor(t.pos));
     this.sync(); // gone from this frame's picture, not the next one
     return true;
-  }
-
-  collides(p, radius) {
-    return this.list.some((t) => t.alive && t.pos.distanceToSquared(p) < (radius + t.radius) ** 2);
   }
 }

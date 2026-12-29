@@ -1,7 +1,8 @@
 // Pause menu, drawn as a preflight card on a pilot's kneeboard.
 import { PRESETS, actionsFor, isHeliType, keyLabel, padLabel } from './controls.js';
-import { PAINTS, SKINS } from './skins.js';
+import { ROSTER, SECTIONS } from './roster.js';
 import { JET_TYPES } from './flight.js';
+import { createPadNav } from './pad-nav.js';
 import { DualSenseHID } from './dualsense.js';
 
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -14,11 +15,6 @@ const FOOTER = '<footer>Fan made, not affiliated with EA or DICE. <a href="https
 const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12.8c2.1 1.5 3.7 3.3 5.1 5.5 2.7-5.3 6.5-10.2 11.9-14.6" /></svg>';
 
 const NOTES = { mouseYaw: 'Recommended', heliMouseYaw: 'Recommended' };
-// Each aircraft remembers its own paint.
-const SKIN_KEYS = { fighter: 'skin', attack: 'attackSkin', heli: 'heliSkin', scout: 'scoutSkin' };
-
-// The names the hangar page uses for them.
-const HANGAR = { fighter: 'stealth', attack: 'rook', heli: 'hornbill', scout: 'wren' };
 
 export const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 const canFullscreen = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
@@ -28,22 +24,6 @@ export function setFullscreen(on) {
   else (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
 }
 
-// Controller navigation in the menu. Fixed buttons, whatever the flight bindings are:
-// D-pad or left stick moves, Cross presses, Circle or Options starts flying,
-// left and right move a slider, the right stick scrolls the card.
-const NAV_DIRS = {
-  up: ['Pad12', 'Axis1-'],
-  down: ['Pad13', 'Axis1+'],
-  left: ['Pad14', 'Axis0-'],
-  right: ['Pad15', 'Axis0+'],
-};
-const NAV_DELAY = 380; // ms before a held direction repeats
-const NAV_REPEAT = 110;
-
-const center = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-// The real checkboxes are hidden, their drawn box is the label next to them.
-const rectOf = (el) => (el.classList.contains('sr') && el.nextElementSibling ? el.nextElementSibling : el).getBoundingClientRect();
-
 // A selector that finds the same control again after the card is redrawn.
 function keyOf(el) {
   if (el.id) return `#${CSS.escape(el.id)}`;
@@ -52,20 +32,19 @@ function keyOf(el) {
   return attrs.map((a) => (a.value ? `[${a.name}="${CSS.escape(a.value)}"]` : `[${a.name}]`)).join('');
 }
 
-export function createMenu(root, controls, { room, mapId = 'island', onFly, onPadFly, onQuality, onJetType, onSkin, onMap, onUnits, onEnemies }) {
+export function createMenu(root, controls, { room, mapId = 'island', onFly, onPadFly, onQuality, onMap, onUnits, onEnemies, isGunner = () => false }) {
   let waiting = null; // { action, slot } while rebinding
   let message = '';
   let leaveTimer = 0;
   let visible = false;
   let hidMessage = '';
   let keyView = null; // 'keys' or 'pad' once picked; until then it follows whether a controller is connected
-  const nav = { dir: null, next: 0 };
-
-  // Show the focus ring only while the controller drives the menu.
-  const padNavOff = () => root.classList.remove('pad-nav');
-  root.addEventListener('mousemove', padNavOff);
-  root.addEventListener('mousedown', padNavOff);
-  addEventListener('keydown', padNavOff);
+  // Circle flies too.
+  const padFly = () => {
+    stopWaiting();
+    onPadFly();
+  };
+  const nav = createPadNav(root, controls, { onTag: padFly, onCircle: padFly });
 
   // Keep the checkbox right when full screen ends another way (Esc, the browser's own button).
   const syncFullscreen = () => {
@@ -100,7 +79,6 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
     controls.padCapture = null;
   }
 
-  const skinKey = () => SKIN_KEYS[controls.config.jetType];
   const line = (what, set, forId = '') =>
     `<div class="line">${forId ? `<label class="what" for="${forId}">${what}</label>` : `<span class="what">${what}</span>`}<span class="dots"></span><span class="set">${set}</span></div>`;
 
@@ -108,6 +86,8 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
     const v = controls.config[key];
     return line(label, `<input type="range" id="${key}" data-sens="${key}" min="${min}" max="${max}" step="${step}" value="${v}"><span class="num" data-val="${key}">${v.toFixed(2)}</span>`, key);
   }
+
+  const percent = (v) => `${Math.round(v * 100)}%`;
 
   function checkbox(id, label, checked) {
     return line(label, `<input type="checkbox" class="sr" id="${id}" ${checked ? 'checked' : ''}><label class="box" for="${id}">${TICK}</label>`, id);
@@ -174,6 +154,8 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
       : '';
     const view = keyView || (gp ? 'pad' : 'keys');
     const heli = isHeliType(c.jetType);
+    const craft = c.crafts[c.jetType];
+    const paint = c[SECTIONS[c.jetType].paint];
     const ctrlNote = !controls.ctrlRisk ? '' : controls.ctrlGuard && canFullscreen
       ? ' Flying opens full screen, so Ctrl+W cannot close the tab.'
       : ' In this browser Ctrl+W can close the tab while you fly. Chrome and Edge can stop that.';
@@ -189,8 +171,11 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
         <div class="card">
           <header>
             <h1>Jet trainer</h1>
-            <button class="door" data-hangar>Hangar</button>
+            <button class="door" id="hangar" data-hangar>Hangar</button>
           </header>
+          <div class="volume">
+            ${line('Sound volume', `<input type="range" id="volume" min="0" max="1" step="0.05" value="${c.volume}"><span class="num" data-volume>${percent(c.volume)}</span>`, 'volume')}
+          </div>
           <div class="room"></div>
           <ol class="steps">
             <li>
@@ -198,8 +183,10 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
               <div class="choices" role="radiogroup" aria-label="Map">
                 ${[
                   ['island', 'Island range', 'Open island with ground targets, drones and enemy jets.'],
+                  ['duel', 'Scout duel', 'One against one in the city, first to five. Scout helicopters only. Host a game and send a friend the link, or fight a bot alone. Your base has a pad that repairs you and a gun that guards it.'],
                   ['lane', 'Push the road', 'Help your tanks reach the enemy base. Destroy the guns that block the road. 12 minutes, against bots that shoot back.'],
                   ['gorge', 'The gorge', 'Dive under the bridges, fly on your side through a crack and open a gate with a rocket. If you crash, you start again just before that spot.'],
+                  ['canyon', 'Canyon and forest', 'Fly wherever you like. A canyon with arches and caves, a broken dam with an abandoned city behind it, a forest of giant trees, a valley full of giants\' bones, a fjord and mountains with a glacier. If you crash, you go on from a little before that spot.'],
                 ].map(([id, name, sum]) => `
                   <button class="choice" role="radio" aria-checked="${id === mapId}" data-map="${id}">
                     <span class="box">${id === mapId ? TICK : ''}</span>
@@ -212,17 +199,10 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
             </li>
             <li>
               <h2>Pick your aircraft</h2>
-              <div class="choices" role="radiogroup" aria-label="Aircraft">
-                ${Object.entries(JET_TYPES).map(([id, j]) => `
-                  <button class="choice" role="radio" aria-checked="${id === c.jetType}" data-jet="${id}">
-                    <span class="box">${id === c.jetType ? TICK : ''}</span>
-                    <span class="choice-text">
-                      <span class="choice-name">${j.name}</span>
-                      <span class="choice-sum">${j.summary}</span>
-                    </span>
-                  </button>`).join('')}
-              </div>
-              ${line('Paint', (c.jetType === 'fighter' ? SKINS : PAINTS).map(([v, label]) => `<button class="pick" data-skin="${v}" aria-pressed="${c[skinKey()] === v}">${label}</button>`).join(''))}
+              ${line(SECTIONS[c.jetType].one, `<b>${ROSTER[craft].name}</b>`)}
+              ${ROSTER[craft].paints ? line('Paint', `<b>${ROSTER[craft].paints.find(([id]) => id === paint)[1]}</b>`) : ''}
+              <p class="hint">${JET_TYPES[c.jetType].summary}</p>
+              <button class="reset" data-hangar>Change it in the hangar</button>
             </li>
             <li>
               <h2>Pick your controls</h2>
@@ -244,6 +224,7 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
                 ${slider('sensPitch', 'Pitch sensitivity')}
                 ${slider('sensX', c.mouseX === 'roll' ? 'Roll sensitivity' : 'Yaw sensitivity')}`
                 : slider('sensAim', 'Aim sensitivity')}
+              ${isGunner() ? slider('sensGunner', 'Gunner sensitivity') : ''}
               ${checkbox('invertY', 'Invert pitch', c.invertY)}
             </li>
             <li>
@@ -268,7 +249,7 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
                     ? 'R2 breaks like a trigger with the gun, buzzes while firing, goes stiff when the gun overheats and clicks heavy with bombs. L2 has a soft stop for zoom. Rumble goes through this link too.'
                     : 'Gives the page direct access to the DualSense for adaptive triggers, the light bar and rumble, also where the browser offers no rumble. Click it with the mouse: the browser asks once.'}</p>` : ''}
               <p class="hint">${heli
-                ? 'BF6 layout: left stick climb, sink and yaw, right stick pitch and roll (pull back to raise the nose), R2 fire, Triangle switches weapon, D-pad left rockets, D-pad right gun, L2 zoom, R3 camera, D-pad down free look, Cross respawn, touchpad stats.'
+                ? `BF6 layout: left stick climb, sink and yaw, right stick pitch and roll (pull back to raise the nose), R2 fire, ${c.jetType === 'heli' ? '' : 'Triangle switches weapon, D-pad left rockets, D-pad right gun, '}R1 skill (Gannet), L2 zoom, R3 camera, D-pad down free look, Cross respawn, touchpad stats.`
                 : 'BF6 layout: left stick throttle and yaw, L3 afterburner, right stick pitch and roll (pull back to climb), R2 fire, L2 zoom, R3 camera, D-pad down free look, Cross respawn, touchpad stats. Attack jet: Triangle switches weapon, D-pad left gun, D-pad right bombs.'}</p>
             </li>
             <li>
@@ -286,8 +267,9 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
             <li>
               <h2>Graphics and sound</h2>
               ${line('Graphics', [['performance', 'Performance'], ['high', 'High']].map(([v, label]) => `<button class="pick" data-quality="${v}" aria-pressed="${c.quality === v}">${label}</button>`).join(''))}
+              ${line('Frames per second', [[30, '30'], [60, '60'], [0, 'No limit']].map(([v, label]) => `<button class="pick" data-fps="${v}" aria-pressed="${c.fps === v}">${label}</button>`).join(''))}
               ${line('Ground units', [['few', 'Few'], ['many', 'Many']].map(([v, label]) => `<button class="pick" data-units="${v}" aria-pressed="${c.units === v}">${label}</button>`).join(''))}
-              ${line('Enemy jets', [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']].map(([v, label]) => `<button class="pick" data-enemies="${v}" aria-pressed="${c.enemies === v}">${label}</button>`).join(''))}
+              ${line(mapId === 'duel' ? 'Bot' : 'Enemy jets', [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']].map(([v, label]) => `<button class="pick" data-enemies="${v}" aria-pressed="${c.enemies === v}">${label}</button>`).join(''))}
               ${checkbox('sound', 'Sound', c.sound)}
               ${canFullscreen ? checkbox('fullscreen', 'Full screen', isFullscreen()) : ''}
             </li>
@@ -303,11 +285,11 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
 
     room.mount(root.querySelector('.room'));
     // Opens on the aircraft and paint picked here. In a room the game keeps running in this tab.
-    root.querySelector('[data-hangar]').addEventListener('click', () => {
-      const to = `hangar.html#${HANGAR[c.jetType]}-${c[skinKey()]}`;
+    root.querySelectorAll('[data-hangar]').forEach((b) => b.addEventListener('click', () => {
+      const to = `hangar.html#${craft}${ROSTER[craft].paints ? `-${paint}` : ''}`;
       if (room.active) window.open(to, 'hangar');
       else location.href = to;
-    });
+    }));
     root.querySelector('.card').scrollTop = scroll;
     if (focused && !root.querySelector('.key.waiting')) root.querySelector(focused)?.focus({ preventScroll: true });
 
@@ -316,20 +298,6 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
       c.map = b.dataset.map;
       controls.save();
       if (onMap) onMap(c.map);
-    }));
-    root.querySelectorAll('[data-jet]').forEach((b) => b.addEventListener('click', () => {
-      if (c.jetType === b.dataset.jet) return;
-      stopWaiting();
-      controls.setAircraft(b.dataset.jet);
-      onJetType(c.jetType);
-      render();
-    }));
-    root.querySelectorAll('[data-skin]').forEach((b) => b.addEventListener('click', () => {
-      if (c[skinKey()] === b.dataset.skin) return;
-      c[skinKey()] = b.dataset.skin;
-      controls.save();
-      onSkin(c[skinKey()]);
-      render();
     }));
     root.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
       stopWaiting();
@@ -348,11 +316,26 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
       root.querySelector(`[data-val="${key}"]`).textContent = c[key].toFixed(2);
       controls.save();
     }));
+    root.querySelector('#volume').addEventListener('input', (e) => {
+      c.volume = Number(e.target.value); // heard on the next flight, see setFlying in main.js
+      root.querySelector('[data-volume]').textContent = percent(c.volume);
+      // Whoever turns it up wants to hear something, so the Sound box further down comes on too.
+      if (c.volume > 0 && !c.sound) {
+        c.sound = true;
+        root.querySelector('#sound').checked = true;
+      }
+      controls.save();
+    });
     root.querySelectorAll('[data-quality]').forEach((b) => b.addEventListener('click', () => {
       c.quality = b.dataset.quality;
       c.qualityChosen = true;
       controls.save();
       onQuality(c.quality);
+      render();
+    }));
+    root.querySelectorAll('[data-fps]').forEach((b) => b.addEventListener('click', () => {
+      c.fps = Number(b.dataset.fps); // the frame loop in main.js reads it
+      controls.save();
       render();
     }));
     root.querySelectorAll('[data-units]').forEach((b) => b.addEventListener('click', () => {
@@ -444,104 +427,18 @@ export function createMenu(root, controls, { room, mapId = 'island', onFly, onPa
     root.querySelector('[data-fly]').addEventListener('click', fly);
   }
 
-  function focusables() {
-    return [...root.querySelectorAll('.card button:not([disabled]), .card input, .tag')]
-      .filter((el) => rectOf(el).width > 0);
-  }
-
-  function focus(el) {
-    root.classList.add('pad-nav');
-    el.focus({ preventScroll: true });
-    if (!el.classList.contains('tag')) (el.classList.contains('sr') ? el.nextElementSibling : el).scrollIntoView({ block: 'center', behavior: REDUCED_MOTION ? 'auto' : 'smooth' });
-  }
-
-  // Nearest control in a direction: distance along it, plus a penalty for drifting sideways.
-  function move(dir) {
-    const list = focusables();
-    const cur = document.activeElement;
-    if (!list.includes(cur)) {
-      // First press: start at the first control in view.
-      const card = root.querySelector('.card').getBoundingClientRect();
-      const first = list.find((el) => rectOf(el).top >= card.top) || list[0];
-      if (first) focus(first);
-      return;
-    }
-    if (cur.type === 'range' && (dir === 'left' || dir === 'right')) {
-      const step = Number(cur.step) || 0.05;
-      const v = Number(cur.value) + (dir === 'right' ? step : -step);
-      cur.value = Math.min(Number(cur.max), Math.max(Number(cur.min), v));
-      cur.dispatchEvent(new Event('input', { bubbles: true }));
-      root.classList.add('pad-nav');
-      return;
-    }
-    const a = center(rectOf(cur));
-    let best = null;
-    let bestScore = Infinity;
-    for (const el of list) {
-      if (el === cur) continue;
-      const b = center(rectOf(el));
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const along = { up: -dy, down: dy, left: -dx, right: dx }[dir];
-      const across = dir === 'up' || dir === 'down' ? Math.abs(dx) : Math.abs(dy);
-      if (along <= 4) continue;
-      // Left and right stay on the same line.
-      if ((dir === 'left' || dir === 'right') && across > 12) continue;
-      const score = along + across * (dir === 'up' || dir === 'down' ? 0.5 : 2);
-      if (score < bestScore) {
-        bestScore = score;
-        best = el;
-      }
-    }
-    if (best) focus(best);
-  }
-
-  // Called once per frame while the menu is open.
-  function padNav(now, dt) {
-    if (!visible || !controls.gamepad || controls.padCapture) {
-      nav.dir = null;
-      return;
-    }
-    const dir = Object.keys(NAV_DIRS).find((d) => NAV_DIRS[d].some((code) => controls.padDown.has(code))) || null;
-    if (dir !== nav.dir) {
-      nav.dir = dir;
-      if (dir) {
-        move(dir);
-        nav.next = now + NAV_DELAY;
-      }
-    } else if (dir && now >= nav.next) {
-      move(dir);
-      nav.next = now + NAV_REPEAT;
-    }
-    const pressed = controls.padPressed;
-    if (pressed.has('Pad0')) {
-      const el = document.activeElement;
-      if (el && el.matches('[data-fly]')) {
-        stopWaiting();
-        onPadFly();
-      } else if (root.contains(el) && el.type !== 'range') {
-        root.classList.add('pad-nav');
-        el.click();
-      } else if (!root.contains(el)) move('down');
-    }
-    if (pressed.has('Pad1')) {
-      stopWaiting();
-      onPadFly();
-    }
-    // Right stick scrolls the card.
-    const scroll = (controls.padVal.get('Axis3+') || 0) - (controls.padVal.get('Axis3-') || 0);
-    if (scroll) root.querySelector('.card').scrollTop += scroll * 900 * dt;
-  }
-
   return {
-    padNav,
+    padNav(now, dt) {
+      if (visible) nav.update(now, dt);
+      else nav.stop();
+    },
     show(v) {
       visible = v;
       clearTimeout(leaveTimer);
       if (!visible) {
         stopWaiting();
         if (root.contains(document.activeElement)) document.activeElement.blur();
-        nav.dir = null;
+        nav.stop();
       }
       if (visible) {
         root.classList.remove('hidden', 'leaving');

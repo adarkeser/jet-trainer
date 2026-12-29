@@ -1,6 +1,7 @@
 // Loads the stealth jet made in Blender (models/stealth). Its scripts are in the same folder.
 import * as THREE from 'three';
 import { knownSkin } from './skins.js';
+import { drawSkin, isDrawn, throwAway, undress, wear } from './paintshop.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const url = (name) => new URL('../models/stealth/' + name, import.meta.url).href;
@@ -28,12 +29,20 @@ export function loadSkin(name) {
   return pictures.get(id);
 }
 
-// Put a paint on a material. A newer choice wins over one that is still loading.
+// Put a paint on a material. A newer choice wins over one that is still loading or being drawn.
 export async function paintWith(material, name) {
   const id = material.userData.skin = knownSkin(name);
   try {
+    const wanted = () => material.userData.skin === id;
+    if (isDrawn(id)) {
+      const pictures = await drawSkin(id, wanted);
+      if (pictures) wanted() ? wear(material, pictures) : throwAway(pictures);
+      return;
+    }
     const map = await loadSkin(id);
-    if (material.userData.skin === id) material.map = map;
+    if (!wanted()) return;
+    undress(material);
+    material.map = map;
   } catch (e) {
     console.warn('This paint could not be loaded.', e);
   }

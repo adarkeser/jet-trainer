@@ -10,15 +10,30 @@
   <link rel="stylesheet" href="style.css">
   <style>
     #menu { right: auto; background: none; }
-    .board { width: 320px; align-self: flex-start; }
-    .card { height: auto; max-height: calc(100vh - 76px); padding: 34px 24px 22px; }
+    .board { width: 340px; align-self: flex-start; padding-bottom: 92px; } /* the tag hangs below the card, so it hides nothing */
+    .card { height: auto; max-height: calc(100vh - 152px); padding: 34px 24px 24px; }
+    .tag { bottom: 20px; }
     .card h1 { font-size: 32px; }
+    /* A section: a checklist line that opens, with the aircraft you picked in it on the right */
+    .drawers { margin-top: 18px; border-bottom: 1.5px solid var(--ink); }
+    .drawers section { border-top: 1.5px solid var(--ink); }
+    .drawers h2 { margin: 0; font-size: 16px; }
+    .drawer { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; width: 100%; min-height: 42px; padding: 0 2px; }
+    .drawer:hover { background: rgba(28, 31, 29, 0.05); }
+    .mine { font-size: 14px; font-weight: 400; color: var(--ink-soft); }
+    .drawer[aria-expanded="true"] .dots, .drawer[aria-expanded="true"] .mine { visibility: hidden; }
+    .archive { margin: 26px 0 0; font-size: 16px; }
+    .archive + .drawers { margin-top: 8px; border-color: var(--rule); }
+    .archive + .drawers section { border-color: var(--rule); }
+    .archive + .drawers h2 { font-size: 14px; }
+    .choices { padding-bottom: 10px; }
     .choice { padding: 5px 6px; }
     .choice-text { gap: 1px; }
-    .paints { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-left: -9px; }
-    .card h2 { margin: 20px 0 6px; font-size: 16px; }
-    .choice:focus-visible, a:focus-visible { outline: 2px solid var(--tag); outline-offset: 2px; }
-    @media (max-width: 640px) { #menu { inset: auto 0 0 0; padding: 0 10px 10px; } .board { width: 100%; } .card { max-height: 44vh; } .choices { grid-template-columns: 1fr 1fr; } }
+    .drawers h3 { margin: 8px 0 6px; font-size: 14px; }
+    .paints { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 16px -9px; }
+    .chips { padding-bottom: 16px; }
+    .choice:focus-visible, .drawer:focus-visible, a:focus-visible { outline: 2px solid var(--tag); outline-offset: 2px; }
+    @media (max-width: 640px) { #menu { inset: auto 0 0 0; padding: 0 10px 10px; } .board { width: 100%; padding-bottom: 80px; } .card { max-height: 38vh; } .choices { grid-template-columns: 1fr 1fr; } .tag { bottom: 14px; } }
   </style>
   <script type="importmap">
     { "imports": {
