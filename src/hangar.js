@@ -204,24 +204,51 @@ function refocus(selector) {
   if (at.top < card.top || at.bottom > card.bottom) el.scrollIntoView({ block: 'start' });
 }
 
+// Says which aircraft is on its way. The one before it leaves, or it looks as if the click did nothing.
+const loading = document.getElementById('loading');
+let shown = null; // the id of the aircraft that stands on the floor
+let waiting = 0;
+function clearFloor() {
+  for (const old of scene.children.filter((o) => o.userData.craft)) scene.remove(old);
+  current = shown = null;
+}
+function wait(id) {
+  clearTimeout(waiting);
+  if (id === shown) {
+    loading.hidden = true;
+    return;
+  }
+  loading.lastElementChild.textContent = `Loading ${ROSTER[id].name}`;
+  // One that is still in memory comes at once, without a flash of this.
+  waiting = setTimeout(() => {
+    clearFloor();
+    loading.hidden = false;
+  }, 120);
+}
+
 async function show(moved) {
   const id = craft;
   history.replaceState(history.state, '', paintOf(id) ? `#${id}-${paintOf(id)}` : `#${id}`);
   failed = false;
   render();
+  wait(id);
   const model = await fetchCraft(id);
   if (!model) loaded.delete(id);
   if (id !== craft) return; // another one was picked while this loaded
+  clearTimeout(waiting);
   if (!model) {
+    clearFloor();
+    loading.hidden = true;
     failed = true;
     render();
     return;
   }
   if (paintOf(id)) model.setSkin(paintOf(id));
-  for (const other of scene.children.filter((o) => o.userData.craft)) scene.remove(other);
+  clearFloor();
   model.group.userData.craft = id;
   scene.add(model.group);
   current = model;
+  shown = id;
   if (moved) {
     floor.position.y = ROSTER[id].floor;
     orbit.target.set(0, 0.3, 0);
@@ -258,4 +285,5 @@ renderer.setAnimationLoop(() => {
   if (now - drawnAt < pictureGap(controls.config) - 4) return; // the menu's frame limit counts here too
   drawnAt = now;
   renderer.render(scene, camera);
+  if (shown) loading.hidden = true; // only now: the first picture of a new aircraft takes a moment
 });

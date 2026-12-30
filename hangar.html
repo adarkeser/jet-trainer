@@ -33,7 +33,17 @@
     .paints { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 16px -9px; }
     .chips { padding-bottom: 16px; }
     .choice:focus-visible, .drawer:focus-visible, a:focus-visible { outline: 2px solid var(--tag); outline-offset: 2px; }
-    @media (max-width: 640px) { #menu { inset: auto 0 0 0; padding: 0 10px 10px; } .board { width: 100%; padding-bottom: 80px; } .card { max-height: 38vh; } .choices { grid-template-columns: 1fr 1fr; } .tag { bottom: 14px; } }
+    /* While an aircraft loads: a small jet flies a holding pattern where it will stand (see setViewOffset in
+       hangar.js). Only transforms move, so it keeps going while the model is being unpacked. */
+    #loading { position: fixed; left: calc(50% + 160px); top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 18px; pointer-events: none; color: var(--ink); font-size: 16px; }
+    #loading[hidden] { display: none; }
+    .holding { position: relative; width: 132px; height: 132px; border: 2px dashed rgba(28, 31, 29, 0.4); border-radius: 50%; }
+    .holding div { position: absolute; inset: 0; will-change: transform; animation: holding 2.4s linear infinite; }
+    .holding svg { position: absolute; left: 50%; top: -20px; width: 38px; height: 38px; margin-left: -19px; fill: var(--ink); transform: rotate(90deg); }
+    @keyframes holding { to { transform: rotate(360deg); } }
+    @keyframes waiting { 50% { opacity: 0.35; } }
+    @media (prefers-reduced-motion: reduce) { .holding div { animation: waiting 2.4s ease-in-out infinite; } }
+    @media (max-width: 640px) { #loading { left: 50%; top: 28%; } #menu { inset: auto 0 0 0; padding: 0 10px 10px; } .board { width: 100%; padding-bottom: 80px; } .card { max-height: 38vh; } .choices { grid-template-columns: 1fr 1fr; } .tag { bottom: 14px; } }
   </style>
   <script type="importmap">
     { "imports": {
@@ -43,6 +53,10 @@
 </head>
 <body>
   <canvas id="scene"></canvas>
+  <div id="loading" role="status">
+    <div class="holding" aria-hidden="true"><div><svg viewBox="0 0 24 24"><path d="M12 1l1.6 6.5L22 15v2l-7.5-1.6-.4 3.6 3 2.4V23L12 22l-5.1 1v-1.6l3-2.4-.4-3.6L2 17v-2l8.4-7.5z" /></svg></div></div>
+    <span>Loading</span>
+  </div>
   <div id="menu"></div>
   <script type="module" src="src/hangar.js"></script>
 </body>
